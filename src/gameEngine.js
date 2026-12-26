@@ -197,6 +197,7 @@ export class GameEngine extends EventEmitter {
     this.chronicle = [];
     this.bestiary = [];
     this.narrationHistory = [];
+    this.historyPages = [];
     this.players = new Map();
     this.enemies = [];
     this.questions = [];
@@ -237,6 +238,7 @@ export class GameEngine extends EventEmitter {
       chronicle: this.chronicle,
       bestiary: this.bestiary,
       narrationHistory: this.narrationHistory,
+      historyPages: this.historyPages,
       players: Array.from(this.players.values()),
       enemies: this.enemies,
       questions: this.questions,
@@ -420,6 +422,7 @@ export class GameEngine extends EventEmitter {
         };
       }
       if (Array.isArray(data.chronicle)) this.chronicle = data.chronicle.slice(-30);
+      this.historyPages = data.historyPages || [];
       if (Array.isArray(data.narrationHistory)) this.narrationHistory = data.narrationHistory;
       this.bestiary = data.bestiary || [];
       if (Array.isArray(data.enemies)) this.enemies = data.enemies;
@@ -1410,12 +1413,11 @@ export class GameEngine extends EventEmitter {
       imageUrl: this.scene.imageUrl,
       suggestedOptions: [...this.scene.suggestedOptions],
       speak,
+      round: this.round,
       timestamp: this.scene.updatedAt
     };
     this.narrationHistory.push(entry);
-    if (this.narrationHistory.length > 30) {
-      this.narrationHistory.shift();
-    }
+
 
     this.logEvent('narration', `Spielleiter: „${this.scene.title}“`);
     this.emit('narration', entry);
@@ -2158,6 +2160,8 @@ export class GameEngine extends EventEmitter {
       enemies: this.enemies,
       questions: this.questions.filter((q) => !q.isPrivate || q.playerId === playerId),
       chat: this.chat,
+      narrationId:this.narrationHistory.at(-1)?.id,
+      previousScenes:Math.max(0, this.narrationHistory.length - 1) + this.historyPages.length * 20,
       party: Array.from(this.players.values()).map((o) => ({
         id: o.id,
         name: o.name,
@@ -2171,11 +2175,28 @@ export class GameEngine extends EventEmitter {
         maxHp: o.maxHp,
         pendingLevelUp: o.pendingLevelUp,
         conditions: o.conditions,
+        hasPendingRoll: Boolean(o.pendingRoll),
         hasPendingAction: o.pendingAction !== null,
         connected: o.connected,
         paused: o.paused
       }))
     };
+  }
+
+  // Cursor is a count from the start, so newly arriving turns never shift older pages.
+  async historyPage(before) {
+    const archived = this.historyPages.length * 20;
+    const total = archived + this.narrationHistory.length;
+    const end = Math.min(Math.max(0,total - 1), Number.isSafeInteger(before) ? Math.max(0,before) : total);
+    const start = Math.max(0,end - 20);
+    const entries = this.narrationHistory.slice(Math.max(0,start-archived), Math.max(0,end-archived));
+    if (start < archived) {
+      for (let i = Math.floor((Math.min(end,archived)-1)/20); i >= Math.floor(start/20); i--) {
+        const page = await this.store.retrieve(this.historyPages[i]);
+        entries.unshift(...page.slice(Math.max(0,start-i*20),Math.min(20,end-i*20)));
+      }
+    }
+    return {entries:entries.reverse(), before:start, activeSlot:this.activeSlot};
   }
 
   getFullStateForGM() {

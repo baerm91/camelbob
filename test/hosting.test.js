@@ -60,6 +60,12 @@ test('Raum-QR enthält die PIN nur nach Anmeldung und keinen persönlichen Schl�
       assert.equal((await fetch(base+'/api/join-info')).status,401);
       const screen=await fetch(base+'/screen?pin=4321');
       const cookie=screen.headers.get('set-cookie').split(';')[0];
+      assert.match(screen.headers.get('set-cookie'),/Max-Age=15552000/);
+      assert.match(screen.headers.get('set-cookie'),/HttpOnly/);
+      assert.equal((await fetch(base+'/play',{headers:{cookie:cookie+'wrong'}})).status,401);
+      const session=await fetch(base+'/play',{method:'POST',body:new URLSearchParams({pin:'4321'}),redirect:'manual'});
+      assert.equal(session.status,303);
+      assert.doesNotMatch(session.headers.get('set-cookie'),/Max-Age=/);
       const info=await (await fetch(base+'/api/join-info',{headers:{cookie}})).json();
       assert.equal(info.url,'https://room.example/play?pin=4321');
       assert.ok(info.qrDataUrl.startsWith('data:image/png;base64,'));

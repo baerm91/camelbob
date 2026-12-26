@@ -87,3 +87,9 @@ Sobald `GM_SECRET` gesetzt ist, sind `/mcp`, `/api/gm/*` und `/api/saves/*` auto
   }
 }
 ```
+
+### Handy-Modus
+
+Für Web Push enthält das Produktionsgeheimnis `CAMELBOB_PUSH` ein JSON-Objekt mit `publicKey` und `privateKey` aus `web-push.generateVAPIDKeys()`. Nur bei der Ersteinrichtung erzeugen. Geräte müssen nach einem Schlüsselwechsel erneut angemeldet werden. Der Versand erfolgt nach dem erfolgreichen Speichern durch die schreibende Instanz. Ohne Schlüssel bleiben die Hinweise im offenen Spiel verfügbar.
+
+Ab 41 Einträgen lagert der Cloud-Server die ältesten 20 Szenen in eine private Archivdatei aus. Bei einer Sicherung alle in `historyPages` verlinkten Dateien mitnehmen, auch aus inaktiven Spielständen. Frühere Versionen haben nur die jüngsten 30 Szenen aufbewahrt.

@@ -66,13 +66,14 @@
     ? {id:requestedHero, key:requestedKey} : null;
   const STAT_KEYS = ['STR', 'GES', 'KON', 'INT', 'WEI', 'CHA'];
 
+  localStorage.removeItem(PIN_STORAGE_KEY);
   // Capture magic invite link ?pin=... immediately on load
   (function captureInvitePinFromUrl() {
     try {
       const params = new URLSearchParams(window.location.search);
       const urlPin = (params.get('pin') || '').trim();
       if (urlPin) {
-        localStorage.setItem(PIN_STORAGE_KEY, urlPin);
+        sessionStorage.setItem(PIN_STORAGE_KEY, urlPin);
         params.delete('pin');
         const qs = params.toString();
         const cleanUrl = window.location.pathname + (qs ? `?${qs}` : '') + window.location.hash;
@@ -84,7 +85,7 @@
   })();
 
   function getSavedPin() {
-    return (localStorage.getItem(PIN_STORAGE_KEY) || '').trim();
+    return (sessionStorage.getItem(PIN_STORAGE_KEY) || '').trim();
   }
 
   const FANTASY_NAMES = [
@@ -552,6 +553,11 @@
       if (Array.isArray(data.shopCatalog)) state.shopCatalog = data.shopCatalog;
       if (data.itemCatalog && typeof data.itemCatalog === 'object') state.itemCatalog = data.itemCatalog;
       if (Array.isArray(data.avatarIcons) && data.avatarIcons.length) state.avatarIcons = data.avatarIcons;
+      if (data.privateRoom) {
+        sessionStorage.removeItem(PIN_STORAGE_KEY);
+        $('forget-room').hidden = false;
+        $('forget-join').hidden = false;
+      }
       if (typeof data.pinRequired === 'boolean') {
         state.pinRequired = state.pinRequired || data.pinRequired;
         renderRoomPinSection();
@@ -832,7 +838,7 @@
       return;
     }
 
-    if (pin) localStorage.setItem(PIN_STORAGE_KEY, pin);
+    if (pin) sessionStorage.setItem(PIN_STORAGE_KEY, pin);
     showError(els.joinError, '');
     els.joinSubmitBtn.disabled = true;
     els.joinSubmitBtn.textContent = 'Trete bei…';
@@ -880,7 +886,7 @@
     }
 
     const pin = (els.roomPinInput.value || getSavedPin()).trim();
-    if (pin) localStorage.setItem(PIN_STORAGE_KEY, pin);
+    if (pin) sessionStorage.setItem(PIN_STORAGE_KEY, pin);
 
     showScreen('reconnect');
     const playerId = resume?.id || state.playerId;
@@ -937,9 +943,15 @@
     catch { throw new Error('Keine Bestätigung erhalten. Bitte erneut senden.'); }
   }, $('chat-badge'), () => switchTab('chat'));
 
+  const phone = window.createPhonePlay(socket, showToast, () => {
+    switchTab('action');
+    $('scene-card').scrollIntoView({block:'start'});
+  });
+
   function applyPlayerState(newState) {
     if (!newState || !newState.player) return;
 
+    phone.update(newState);
     roomChat.update(newState.chat,newState.player.id,newState.activeSlot);
     const prevAction = state.gameState?.player?.pendingAction;
     const nextAction = newState.player.pendingAction;
@@ -1024,7 +1036,9 @@
       intro.querySelector('p').textContent = scene?.prologue || '';
       intro.open = true;
     }
-    els.sceneDescription.textContent = scene?.description || '';
+    els.sceneDescription.textContent = state.gameState.campaign?.status === 'lobby' && !state.gameState.narrationId
+      ? 'Du bist dabei. Sobald die Spielleitung beginnt, erscheint hier die erste Szene.'
+      : scene?.description || '';
 
     // Enemies
     const enemyList = Array.isArray(enemies) ? enemies : [];
@@ -1358,8 +1372,12 @@
           badge = '<span class="party-badge paused">⏸ Pause</span>';
         } else if (m.connected === false) {
           badge = '<span class="party-badge offline">Offline</span>';
+        } else if (m.hasPendingRoll) {
+          badge = '<span class="party-badge">Würfelt</span>';
         } else if (m.hasPendingAction) {
           badge = '<span class="party-badge ready">✓ Bereit</span>';
+        } else {
+          badge = '<span class="party-badge">Am Zug</span>';
         }
         const sub = m.raceName
           ? `Lv ${m.level || 1} · ${m.raceName} · ${m.className || ''}`
@@ -2478,6 +2496,7 @@
       stopSpeechRecognition();
     } else {
       try {
+        phone.stop();
         state.speech.recognition.start();
       } catch {
         resetVoiceUi();
@@ -3023,7 +3042,7 @@
   // ==================== EVENT BINDINGS ====================
   els.roomPinInput.addEventListener('input', () => {
     const val = els.roomPinInput.value.trim();
-    if (val) localStorage.setItem(PIN_STORAGE_KEY, val);
+    if (val) sessionStorage.setItem(PIN_STORAGE_KEY, val);
     els.roomPinSection.classList.remove('pin-highlight');
     updateJoinButtonState();
   });

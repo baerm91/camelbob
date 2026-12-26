@@ -2,6 +2,13 @@
 
 Ein lokales Couch-Rollenspiel für Freunde nach **D&D 5e Kompakt**: Ein großer Bildschirm zeigt Szene, Heldengruppe, Gegner, Fragen & Antworten und liest die Erzählung per Sprachausgabe (TTS) vor. Jeder Spieler verbindet sein Smartphone per QR-Code als 5e-Charakterbogen, Aktions- & Frage-Controller, Mehrwürfel-Roller (W4–W20) und geheimen Flüster-Kanal – geleitet von einer KI über das **Model Context Protocol (MCP)**.
 
+## Spielen nur mit Handys
+
+Alle öffnen `/play` und wählen ihren Helden. Der gemeinsame Bildschirm ist optional. Die Spielleitung bleibt im verbundenen MCP-Client. Der Raumzugang gilt auf Wunsch 180 Tage im selben Browser. „Gerät vergessen“ entfernt auch gespeicherte persönliche Heldenlinks auf diesem Gerät. Den persönlichen Link zum späteren Wiedereinstieg aufbewahren.
+
+Unter der Szene stehen Vorlesen, Verlauf und Handy-Einstellungen. Ältere Erzählungen erscheinen in Gruppen von 20, die aktuelle Szene steht darüber. Vorlesen nutzt die deutsche Systemstimme. Nach einem Neustart kann der Browser zuerst eine Berührung für Audio verlangen. Push ist freiwillig und informiert über neue Szenen und eigene Würfelproben. Auf dem iPhone die Seite zum Home-Bildschirm hinzufügen und von dort öffnen.
+
+
 ## ✨ Highlights
 - **D&D 5e Kompakt**: **8 Völker** (Mensch, Elf, Zwerg, Halbling, Tiefling, Halb-Ork, Drachenblütiger, Gnom), **12 Kernklassen**, **6 Attribute** (`STR`, `GES`, `KON`, `INT`, `WEI`, `CHA`), **16 Fertigkeiten** mit Übungsbonus, **RK (AC)**, **W4–W20 Schadens-/Heilungswürfel** und **Zauberplätze**.
 - **Fragen & dynamische Optionen (Anti-Railroading)**: Spieler können jederzeit unverbindliche Rückfragen an den Spielleiter stellen, ohne ihre Aktion zu verbrauchen, und erhalten optionale Aktionsvorschläge direkt aufs Handy.

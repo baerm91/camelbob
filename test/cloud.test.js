@@ -158,3 +158,27 @@ test('Idle polling slows down but GM waits restore fast sync and release timers'
   stop();
   assert.equal(room.watchers,0);
 });
+
+test('Phone history pages survive archiving, concurrent turns and slot changes', async () => {
+  const store=memoryStore();
+  enableArchives(store);
+  const room=new CloudGame(store);
+  for (let n=1;n<=64;n++) await room.change(g => g.narrate({description:String(n)}));
+  assert.ok(room.narrationHistory.length <= 40);
+  await room.change(g => g.saveToSlot('Nordtor'));
+  const first=await room.historyPage();
+  assert.equal(first.entries[0].description,'63');
+  await room.change(g => g.narrate({description:'65'}));
+  const results=[...first.entries];
+  let before=first.before;
+  while (before) {
+    const page=await room.historyPage(before);
+    results.push(...page.entries);
+    before=page.before;
+  }
+  assert.deepEqual(results.map(e => Number(e.description)), Array.from({length:63},(_,i) => 63-i));
+  const fresh=new CloudGame(store);
+  await fresh.change(g => g.loadFromSlot('Nordtor'));
+  assert.equal((await fresh.historyPage(1)).entries[0].description,'1');
+  assert.equal((await fresh.historyPage()).entries[0].description,'63');
+});

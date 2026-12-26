@@ -1,3 +1,4 @@
+import { installPush } from './push.js';
 import { mountArt } from './art.js';
 import { mountOAuth } from './oauth.js';
 import { CloudGame } from './cloudGame.js';
@@ -194,8 +195,34 @@ mountMcpServer(app, engine);
 const privateRoom = cloud || process.env.PRIVATE_ROOM === '1';
 if (privateRoom) {
   if (!GM_SECRET || !ROOM_PIN) throw new Error('Online-Zugangsdaten fehlen');
-  const ticket = crypto.createHmac('sha256', GM_SECRET).update(ROOM_PIN).digest('hex');
-  const admitted = req => (req.headers.cookie || '').split(/;\s*/).includes('camelRoom=' + ticket);
+  const lifetime = 180 * 86400000;
+  const signature = expiry => crypto.createHmac('sha256', GM_SECRET)
+    .update('room:' + expiry + ':' + ROOM_PIN).digest('hex');
+  function admitted(req) {
+    const value = (req.headers.cookie || '').split(/;\s*/).find(c => c.startsWith('camelRoom='))?.slice(10);
+    if (!value) return false;
+    const [expires, mac] = value.split('.');
+    return Number(expires) > Date.now() && Boolean(mac) && timingSafeMatch(signature(expires),mac);
+  }
+  function remember(req,res,persist) {
+    const expires = Date.now() + lifetime;
+    res.cookie('camelRoom', expires + '.' + signature(expires), {
+      httpOnly:true, sameSite:'lax', secure:cloud || req.secure,
+      ...(persist ? {maxAge:lifetime} : {})
+    });
+  }
+  app.post('/api/forget-room', (req,res) => {
+    if (!req.is('application/json')) return res.sendStatus(415);
+    res.clearCookie('camelRoom',{httpOnly:true,sameSite:'lax',secure:cloud || req.secure});
+    res.sendStatus(204);
+  });
+  const gates = ['/', '/play', '/screen'];
+  app.post(gates, express.urlencoded({extended:false,limit:'2kb'}), (req,res,next) => {
+    if (!isPinValid(req.body?.pin)) return next();
+    res.set({'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer'});
+    remember(req,res,req.body.remember === 'on');
+    res.redirect(303,req.path);
+  });
   io.use((socket, next) => {
     const { origin, host } = socket.request.headers;
     if (origin && origin !== 'https://' + host && origin !== 'http://' + host) return next(new Error('Origin'));
@@ -205,19 +232,29 @@ if (privateRoom) {
     res.set('Cache-Control', 'private, no-store');
     res.set('Referrer-Policy', 'no-referrer');
     if (admitted(req) || hasValidGmAuth(req)) return next();
-    if (req.method === 'GET' && ['/', '/play', '/screen'].includes(req.path)) {
-      if (typeof req.query.pin === 'string' && isPinValid(req.query.pin)) {
-        res.cookie('camelRoom', ticket, { httpOnly: true, sameSite: 'lax', secure: req.secure });
+    if (req.method === 'GET' && gates.includes(req.path)) {
+      const legacy = crypto.createHmac('sha256',GM_SECRET).update(ROOM_PIN).digest('hex');
+      if ((req.headers.cookie || '').split(/;\s*/).includes('camelRoom=' + legacy)) {
+        remember(req,res,true);
+        return next();
+      }
+    }
+    if (['GET','POST'].includes(req.method) && gates.includes(req.path)) {
+      if (req.method === 'GET' && typeof req.query.pin === 'string' && isPinValid(req.query.pin)) {
+        remember(req,res,true);
         return next();
       }
       return res.status(401).type('html').send(`<!doctype html><html lang="de"><meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1"><title>Camelbob · Spielraum</title>
-        <style>body{background:#17141c;color:#ffe4ae;font:18px system-ui;display:grid;place-items:center;min-height:90vh}
+        <style>body{max-width:23rem;margin:10vh auto;background:#17141c;color:#ffe4ae;font:18px system-ui;display:grid;place-items:center;min-height:90vh}
         input,button{box-sizing:border-box;width:100%;font:inherit;padding:.7em;border:0;border-radius:6px;margin:.5em 0}
-        button{background:#edc583;cursor:pointer}</style><form><h1>Camelbob</h1>
-        ${req.query.pin !== undefined ? '<p>Die PIN stimmt nicht.</p>' : ''}
+        input[type=checkbox]{width:1.2em;height:1.2em;accent-color:#edc583;vertical-align:middle}
+        button{background:#edc583;cursor:pointer;margin-top:1.2em}</style><form method="post" action="${req.path}"><h1>Camelbob</h1>
+        ${req.method === 'POST' || req.query.pin !== undefined ? '<p>Die PIN stimmt nicht.</p>' : ''}
         <label>Raum-PIN<input name="pin" type="password" maxlength="32" required autofocus></label>
-        <button>Raum betreten</button></form></html>`);
+        <label><input type="checkbox" name="remember" ${req.method === 'GET' || req.body?.remember ? 'checked' : ''}> Gerät 180 Tage merken</label>
+        <button>Raum betreten</button></form>
+        <script>document.forms[0].action = location.pathname + location.hash</script></html>`);
     }
     res.sendStatus(401);
   });
@@ -256,7 +293,8 @@ app.get('/api/changelog', (_req, res) => {
 app.get('/api/classes', (_req, res) => {
   res.json({
     appVersion: APP_VERSION,
-    pinRequired: Boolean(ROOM_PIN),
+    pinRequired: Boolean(ROOM_PIN) && !privateRoom,
+    privateRoom,
     gmProtected: Boolean(GM_SECRET),
     classes: CLASS_LIST,
     races: RACE_LIST,
@@ -482,6 +520,7 @@ app.post(
   })
 );
 
+const bindPush = installPush(app,engine,cloud);
 // Socket.io handling
 io.on('connection', (socket) => {
   socket.on('screen:register', () => {
@@ -522,10 +561,18 @@ io.on('connection', (socket) => {
     });
   }
 
+  socket.on('player:history', async ({before} = {}, ack) => {
+    if (typeof ack !== 'function') return;
+    if (!engine.players.has(socket.data.playerId)) return ack({error:'Bitte erneut verbinden.'});
+    try { ack(await engine.historyPage(before)); }
+    catch { ack({error:'Verlauf konnte nicht geladen werden.'}); }
+  });
+  bindPush(socket,onPlayer);
+
   onPlayer('player:join', (engine, payload, cb) => {
     try {
       const providedPin = payload.pin ?? socket.handshake?.auth?.pin ?? '';
-      if (!isPinValid(providedPin)) {
+      if (!privateRoom && !isPinValid(providedPin)) {
         cb?.({ ok: false, code: 'INVALID_PIN', error: 'Bitte gib die richtige Raum-PIN ein.' });
         return;
       }
@@ -546,7 +593,7 @@ io.on('connection', (socket) => {
   onPlayer('player:reconnect', (engine, payload, cb) => {
     try {
       const providedPin = payload.pin ?? socket.handshake?.auth?.pin ?? '';
-      if (!isPinValid(providedPin)) {
+      if (!privateRoom && !isPinValid(providedPin)) {
         cb?.({ ok: false, code: 'INVALID_PIN', error: 'Bitte gib die richtige Raum-PIN ein.' });
         return;
       }
@@ -731,6 +778,9 @@ io.on('connection', (socket) => {
         return;
       }
       engine.leavePlayer(id);
+      for (const [device,d] of Object.entries(engine.data?.devices || {})) {
+        if (d.hero === id && d.slot === engine.activeSlot) delete engine.data.devices[device];
+      }
       cb?.({ ok: true });
     } catch (err) {
       cb?.({ ok: false, error: err.message });

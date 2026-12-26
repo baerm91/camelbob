@@ -101,6 +101,7 @@ export class CloudGame extends GameEngine {
     if (!saved) return;
     if (saved.archive) throw new Error('Aktiver Spielstand wurde nicht geladen.');
     const { players, version, savedAt, ...fields } = saved;
+    this.historyPages = [];
     this.chat = [];
     this.bestiary = [];
     Object.assign(this, fields);
@@ -208,6 +209,10 @@ export class CloudGame extends GameEngine {
         };
         const result = await fn(draft);
         if (result?.ok === false) return result;
+        if (this.store.archive && draft.narrationHistory.length > 40) {
+          const path = await this.store.archive(draft.narrationHistory.splice(0,20));
+          draft.historyPages.push(path);
+        }
         // Compare persisted values, ignoring only the automatic timestamp.
         const old = this.data.slots[this.data.active];
         const explicitSave = data.slots[data.active]?.savedAt !== old?.savedAt;
@@ -232,6 +237,7 @@ export class CloudGame extends GameEngine {
           await archiveSlots(this.store, this.data, next);
           const etag = await this.store.write(next, this.etag);
           this.install({etag, data:next});
+          this.emit('committed',events,next);
           return result;
         } catch (err) {
           if (!(err instanceof BlobPreconditionFailedError) && (this.etag || !/already exists/i.test(err.message))) throw err;
