@@ -1,0 +1,107 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { GameEngine } from '../src/gameEngine.js';
+import { createMcpServerForEngine } from '../src/mcpServer.js';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+
+test('Neustart stellt aktiven Speicherplatz und getrennte Spielstände wieder her', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'camelbob-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const open = () => new GameEngine({ savePath: path.join(dir, 'savegame.json') });
+  const game = open();
+  game.round = 3;
+  game.saveToSlot('Taverne');
+  game.round = 7;
+  game.scheduleSave();
+  game.loadFromSlot('Taverne');
+  assert.equal(game.round, 3);
+  game.round = 4;
+  game.saveToDiskNow();
+  const restored = open();
+  assert.equal(restored.activeSlot, 'taverne');
+  assert.equal(restored.round, 4);
+  restored.deleteSaveSlot('taverne');
+  assert.equal(open().round, 7);
+});
+
+test('Railway startet ohne Volume nicht', () => {
+  const result = spawnSync(process.execPath, ['src/server.js'], {
+    env: { ...process.env, RAILWAY_PROJECT_ID: 'test', RAILWAY_VOLUME_MOUNT_PATH: '',
+      PRIVATE_ROOM: '1', ROOM_PIN: 'test', GM_SECRET: 'test' },
+    encoding: 'utf8', timeout: 5000
+  });
+  assert.match(result.stderr, /Railway-Volume/);
+});
+
+test('Spielleiter kann MCP-Werkzeuge abrufen', async () => {
+  const server = createMcpServerForEngine(new GameEngine({ enablePersistence:false }));
+  const client = new Client({name:'hosting-test', version:'1'});
+  const [a,b] = InMemoryTransport.createLinkedPair();
+  await server.connect(a);
+  await client.connect(b);
+  const {tools} = await client.listTools();
+  assert.ok(tools.length > 5);
+  await client.close();
+  await server.close();
+});
+test('Raum-QR enthält die PIN nur nach Anmeldung und keinen persönlichen Schlüssel', async () => {
+  const script = `
+    import {server} from './src/server.js';
+    import assert from 'node:assert/strict';
+    import {once} from 'node:events';
+    if (!server.listening) await once(server,'listening');
+    const base='http://127.0.0.1:'+server.address().port;
+    try {
+      assert.equal((await fetch(base+'/api/join-info')).status,401);
+      const screen=await fetch(base+'/screen?pin=4321');
+      const cookie=screen.headers.get('set-cookie').split(';')[0];
+      const info=await (await fetch(base+'/api/join-info',{headers:{cookie}})).json();
+      assert.equal(info.url,'https://room.example/play?pin=4321');
+      assert.ok(info.qrDataUrl.startsWith('data:image/png;base64,'));
+      assert.equal((await fetch(base+'/api/gm/state',{headers:{cookie}})).status,401);
+    } finally { server.close(); }
+  `;
+  const result=spawnSync(process.execPath,['--input-type=module','-e',script],{
+    env:{...process.env, HOST:'127.0.0.1', PORT:'39875', PUBLIC_URL:'https://room.example',
+      PRIVATE_ROOM:'1', ROOM_PIN:'4321', GM_SECRET:'test', VERCEL:'0',RAILWAY_PROJECT_ID:''},
+    encoding:'utf8',timeout:10000
+  });
+  assert.equal(result.status,0,result.stderr);
+});
+
+test('Compact MCP waits preserve questions, prior actions and dice results', async t => {
+  const game = new GameEngine({enablePersistence:false});
+  const hero = game.joinOrReconnectPlayer({name:'Lina',classId:'barbar'});
+  const server = createMcpServerForEngine(game);
+  const client = new Client({name:'turn-test',version:'1'});
+  const [a,b] = InMemoryTransport.createLinkedPair();
+  await server.connect(a);
+  await client.connect(b);
+  t.after(async () => { await client.close(); await server.close(); });
+  const call = async (name,args={}) => {
+    const response = await client.callTool({name, arguments:args});
+    const text = response.content[0].text;
+    assert.equal(text.includes('\n'),false);
+    return JSON.parse(text);
+  };
+  const wait = mode => call('wait_for_players',{mode, timeoutSeconds:1});
+  assert.deepEqual(await wait('actions'),{ready:false,timedOut:true,waitingFor:['Lina']});
+  const q = game.askQuestion(hero.id,'Wo?');
+  const question = await wait('actions');
+  assert.equal(question.pendingQuestions[0].id,q.id);
+  assert.equal(question.state.shop,undefined);
+  game.answerQuestion({questionId:q.id,answer:'Hier'});
+  game.submitAction(hero.id,'Suche');
+  assert.equal((await wait('actions')).state.players[0].pendingAction,'Suche');
+  const roll = game.requestRoll({playerId:hero.id});
+  const result = game.resolveRoll(hero.id,roll.id);
+  assert.deepEqual((await wait('rolls')).state.players[0].lastRoll,JSON.parse(JSON.stringify(result)));
+  const loot = await call('update_player',{playerId:hero.id,treasures:[{name:'Ring',description:'Blau'}]});
+  assert.ok(loot.itemLore[0].artId);
+  assert.ok((await call('get_game_state')).shop);
+});

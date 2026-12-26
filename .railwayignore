@@ -1,0 +1,7 @@
+.online/
+data/
+node_modules/
+.env*
+.git/
+*.bat
+*.log

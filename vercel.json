@@ -1,0 +1,10 @@
+{
+  "framework": null,
+  "regions": ["fra1"],
+  "redirects": [
+    { "source": "/screen.html", "destination": "/screen", "permanent": false },
+    { "source": "/play.html", "destination": "/play", "permanent": false }
+  ],
+  "functions": { "api/server.js": { "maxDuration": 300, "includeFiles": "public/**" } },
+  "rewrites": [{ "source": "/(.*)", "destination": "/api/server" }]
+}

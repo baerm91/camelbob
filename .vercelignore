@@ -1,0 +1,11 @@
+.online
+.railway
+.env*
+data
+*.bat
+*.log
+test
+*.md
+Dockerfile
+fly.toml
+render.yaml

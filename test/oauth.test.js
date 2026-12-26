@@ -1,0 +1,78 @@
+import {randomBytes,createHash} from 'node:crypto';
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import express from 'express';
+import {mountOAuth} from '../src/oauth.js';
+import {InvalidGrantError} from '@modelcontextprotocol/sdk/server/auth/errors.js';
+import {CloudGame} from '../src/cloudGame.js';
+import {mountMcpServer} from '../src/mcpServer.js';
+import {Client} from '@modelcontextprotocol/sdk/client/index.js';
+import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import {readFileSync} from 'node:fs';
+import {parseEnv} from 'node:util';
+const live=process.env.CAMEL_LIVE_TEST==='yes';
+const issuer='https://camelbob.vercel.app', resource=issuer+'/mcp';
+const secret=live?parseEnv(readFileSync('.online/access.env','utf8')).GM_SECRET:'local-only';
+test('ChatGPT OAuth: discovery, consent, PKCE, refresh, replay and GM tools',async t=>{
+  let base=issuer;
+  if (!live){
+    const app=express(),used=new Set();
+    app.use(express.json());
+    const verify=mountOAuth(app,{secret,signingKey:randomBytes(48).toString('hex'),async useOnce(jti){
+      if(used.has(jti))throw new InvalidGrantError(); used.add(jti);
+    }});
+    app.use('/mcp',verify);
+    mountMcpServer(app,new CloudGame({async read(){return null}}));
+    const server=app.listen(0,'127.0.0.1');
+    await new Promise(resolve=>server.once('listening',resolve));
+    t.after(()=>server.close());
+    base='http://127.0.0.1:'+server.address().port;
+  }
+  const get=path=>fetch(base+path);
+  const challenge=await get('/mcp');
+  assert.equal(challenge.status,401);
+  assert.match(challenge.headers.get('www-authenticate'),/oauth-protected-resource/);
+  assert.equal((await (await get('/.well-known/oauth-protected-resource/mcp')).json()).resource,resource);
+  const meta=await (await get('/.well-known/oauth-authorization-server')).json();
+  assert.equal(meta.issuer,issuer);
+  const verifier=randomBytes(48).toString('base64url');
+  const q={redirect_uri:'https://chatgpt.com/connector_platform_oauth_redirect',client_id:'https://chatgpt.com/oauth/client.json',
+    resource,state:'test',response_type:'code',scope:'gm offline_access',code_challenge_method:'S256',
+    code_challenge:createHash('sha256').update(verifier).digest('base64url')};
+  const consent=await get('/oauth/authorize?'+new URLSearchParams(q));
+  assert.equal(consent.status,200);
+  const nonce=(await consent.text()).match(/name="nonce" value="([^"]+)"/)[1];
+  const headers={Origin:issuer,Cookie:consent.headers.get('set-cookie').split(';')[0]};
+  const post=(path,data,headers={})=>fetch(base+path,{method:'POST',redirect:'manual',headers,body:new URLSearchParams(data)});
+  assert.equal((await post('/oauth/approve',{nonce,decision:'yes',secret:'invalid'},headers)).status,403);
+  const response=await post('/oauth/approve',{nonce,decision:'yes',secret},headers);
+  assert.equal(response.status,303);
+  const params=new URL(response.headers.get('location')).searchParams;
+  assert.equal(params.get('iss'),issuer);
+  assert.equal(params.get('state'),'test');
+  const body={grant_type:'authorization_code',code:params.get('code'),client_id:q.client_id,redirect_uri:q.redirect_uri,resource,code_verifier:verifier};
+  assert.equal((await post('/oauth/token',{...body,code_verifier:'a'.repeat(48)})).status,400);
+  const exchange=await post('/oauth/token',body);
+  assert.equal(exchange.status,200);
+  const tokens=await exchange.json();
+  const refresh={grant_type:'refresh_token',client_id:q.client_id,refresh_token:tokens.refresh_token,resource};
+  const next=await post('/oauth/token',refresh);
+  assert.equal(next.status,200);
+  const result=await next.json();
+  assert.ok(result.refresh_token && result.refresh_token!==tokens.refresh_token);
+  const c=new Client({name:'camelbob-check',version:'1'});
+  const auth={Authorization:'Bearer '+result.access_token};
+  await c.connect(new StreamableHTTPClientTransport(new URL(base+'/mcp'),{requestInit:{headers:auth}}));
+  const descriptors=(await c.listTools()).tools;
+  const tools=descriptors.map(t=>t.name);
+  assert.equal(tools.length,14);
+  assert.deepEqual(descriptors.find(t=>t.name==='attach_artwork')._meta['openai/fileParams'],['file']);
+  assert(!tools.includes('reset_game'));
+  const r=await c.callTool({name:'get_game_state',arguments:{}});
+  assert(!r.isError);
+  console.log('GM tools',tools.length,'heroes',JSON.parse(r.content[0].text).players.map(p=>p.name));
+  await c.close();
+  assert.equal((await post('/oauth/token',body)).status,400);
+  assert.equal((await post('/oauth/token',refresh)).status,400);
+  if(live)assert.equal((await fetch(base+'/api/gm/state',{headers:auth})).status,401);
+});

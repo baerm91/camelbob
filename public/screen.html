@@ -1,0 +1,757 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chroniken der Taverne — Gemeinsamer Bildschirm (D&amp;D 5e Kompakt)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Crimson+Pro:ital,wght@0,400;0,600;1,400&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/screen.css" />
+  <link rel="stylesheet" href="/chat.css" />
+  <link rel="stylesheet" href="/bestiary.css" />
+  <link rel="stylesheet" href="/dice.css" />
+</head>
+<body data-mood="tavern" data-status="lobby">
+  <!-- Atmospheric Mood Layers -->
+  <div class="mood-backdrop" aria-hidden="true">
+    <div class="mood-glow mood-glow-primary"></div>
+    <div class="mood-glow mood-glow-secondary"></div>
+    <div class="mood-vignette"></div>
+  </div>
+
+  <!-- Toast Container (Join / Leave / Question / XP / Level-Up notifications) -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <!-- Top Header Bar -->
+  <header class="top-bar">
+    <div class="brand-cluster">
+      <div class="brand-emblem" aria-hidden="true">🐉</div>
+      <div class="brand-text">
+        <div class="brand-title-row">
+          <h1 id="campaign-title" class="campaign-title">Chroniken der Taverne</h1>
+          <span id="connection-dot" class="connection-dot connecting" title="Verbindung zum Server"></span>
+        </div>
+        <div class="campaign-meta">
+          <span id="campaign-setting" class="meta-pill meta-setting">D&amp;D 5e Kompakt</span>
+          <span id="campaign-act" class="meta-pill">Akt 1</span>
+          <span id="campaign-round" class="meta-pill">Runde 1</span>
+          <span id="campaign-status" class="meta-pill status-pill status-lobby">Lobby</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Built-in TTS Control Bar -->
+    <div class="tts-bar" role="region" aria-label="Sprachausgabe">
+      <button id="tts-auto-btn" class="btn btn-tts active" type="button" title="Automatisches Vorlesen umschalten">
+        <span class="btn-icon">🔊</span>
+        <span class="btn-label">Auto: AN</span>
+      </button>
+
+      <button id="tts-unlock-btn" class="btn btn-unlock hidden" type="button" title="Klicken, um Sprachausgabe im Browser freizuschalten">
+        <span>🔓 Ton freischalten</span>
+      </button>
+
+      <div class="tts-voice-wrap">
+        <label for="tts-voice-select" class="sr-only">Stimme wählen</label>
+        <select id="tts-voice-select" class="tts-select" title="Deutsche Stimme wählen">
+          <option value="">Stimme wird geladen…</option>
+        </select>
+      </div>
+
+      <div class="tts-rate-wrap" title="Sprechgeschwindigkeit">
+        <label for="tts-rate-slider" class="tts-rate-label">Tempo <span id="tts-rate-value">1.0×</span></label>
+        <input id="tts-rate-slider" class="tts-slider" type="range" min="0.8" max="1.3" step="0.05" value="1.0" />
+      </div>
+
+      <div class="tts-actions">
+        <button id="tts-replay-btn" class="btn btn-icon-text" type="button" title="Aktuelle Szene vorlesen">
+          <span>🔊</span><span>Vorlesen</span>
+        </button>
+        <button id="tts-stop-btn" class="btn btn-icon-text btn-subtle" type="button" title="Vorlesen stoppen">
+          <span>⏹</span><span>Stopp</span>
+        </button>
+      </div>
+
+      <span class="tts-divider" aria-hidden="true"></span>
+
+      <!-- Procedural Web Audio Controls (Atmo + SFX + Volume) -->
+      <div class="audio-controls" role="group" aria-label="Atmosphäre und Effekte">
+        <button id="audio-atmo-btn" class="btn btn-xs btn-tts active" type="button" title="Hintergrund-Atmosphäre umschalten">
+          <span>🎵</span><span>Atmo</span>
+        </button>
+        <button id="audio-sfx-btn" class="btn btn-xs btn-tts active" type="button" title="Soundeffekte umschalten">
+          <span>🔔</span><span>SFX</span>
+        </button>
+        <div class="audio-vol-wrap" title="Audio-Lautstärke">
+          <label for="audio-volume-slider" class="sr-only">Audio-Lautstärke</label>
+          <span class="audio-vol-icon" aria-hidden="true">🔊</span>
+          <input id="audio-volume-slider" class="tts-slider audio-vol-slider" type="range" min="0" max="1" step="0.05" value="0.65" />
+        </div>
+      </div>
+    </div>
+
+    <!-- Right Utility Actions -->
+    <div class="header-actions">
+      <button id="changelog-modal-btn" class="btn btn-subtle btn-changelog" type="button" title="Was ist neu? (Changelog anzeigen)">
+        <span>✨</span><span id="changelog-btn-label">Neu</span>
+        <span id="changelog-dot" class="changelog-dot hidden" aria-label="Neues Update verfügbar"></span>
+      </button>
+      <button id="chronicle-modal-btn" class="btn btn-subtle" type="button" title="Abenteuer-Chronik & Spielstände öffnen">
+        <span>📜</span><span>Chronik &amp; Bestiarium</span>
+      </button>
+      <button id="qr-modal-btn" class="btn btn-gold-outline" type="button" title="QR-Code & Beitritts-Infos anzeigen">
+        <span>📱</span><span>Beitreten</span>
+      </button>
+      <button id="gm-drawer-btn" class="btn btn-subtle" type="button" title="GM-Testkonsole öffnen">
+        <span>🛠️</span><span>Test-GM</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="screen-layout">
+    <!-- Primary Stage Column -->
+    <section class="main-column">
+      <!-- Story Stage -->
+      <article id="story-stage" class="panel story-stage">
+        <!-- Cinematic Mood SVG / Custom Image Backdrop -->
+        <div id="scene-art-backdrop" class="scene-art-backdrop" aria-hidden="true"></div>
+        <div class="story-content">
+        <div class="story-header">
+          <div id="mood-badge" class="mood-badge">
+            <span id="mood-icon" class="mood-icon">🍺</span>
+            <span id="mood-label" class="mood-label">Taverne</span>
+          </div>
+          <div class="story-indicators">
+            <span id="speaking-indicator" class="speaking-indicator hidden" aria-live="polite">
+              <span class="wave-bar"></span>
+              <span class="wave-bar"></span>
+              <span class="wave-bar"></span>
+              <span>Spricht…</span>
+            </span>
+            <span id="scene-timestamp" class="scene-timestamp"></span>
+          </div>
+        </div>
+
+        <h2 id="scene-title" class="scene-title">Warten auf die Helden…</h2>
+        <div id="scene-description" class="scene-description">
+          <p>Scannt den QR-Code mit euren Handys, wählt euer Volk und eure D&amp;D-Klasse und macht euch bereit. Sobald alle versammelt sind, beginnt euer KI-Spielleiter das Abenteuer!</p>
+        </div>
+
+        <!-- Subtle Suggested Options offered by the GM -->
+        <div id="suggested-options-wrap" class="suggested-options-wrap hidden" aria-label="Mögliche Optionen">
+          <span class="suggested-options-label">💡 Mögliche Ideen:</span>
+          <div id="suggested-options-list" class="suggested-options-list"></div>
+        </div>
+        </div>
+      </article>
+
+      <!-- Golden Merchant Shop Banner (shown when shop.open === true) -->
+      <section id="shop-banner" class="panel shop-banner hidden" aria-label="Händler geöffnet">
+        <div class="shop-banner-icon" aria-hidden="true">🛒</div>
+        <div class="shop-banner-body">
+          <div id="shop-banner-title" class="shop-banner-title">Wandernder Händler hat geöffnet!</div>
+          <div id="shop-banner-sub" class="shop-banner-sub">Kauft direkt auf euren Handys ein!</div>
+        </div>
+        <span id="shop-banner-count" class="count-badge count-gold">0 Waren</span>
+      </section>
+
+      <!-- Questions & Answers Panel (shown when active questions exist) -->
+      <section id="qa-section" class="panel qa-section hidden" aria-label="Fragen und Antworten">
+        <div class="section-header">
+          <h3 class="section-title">❓ Fragen &amp; Antworten</h3>
+          <span id="qa-badge" class="count-badge count-qa">0</span>
+        </div>
+        <div id="qa-list" class="qa-list"></div>
+      </section>
+
+      <!-- Enemy Tracker (shown cleanly when enemies.length > 0) -->
+      <section id="enemies-section" class="panel enemies-section hidden" aria-label="Gegner-Tracker">
+        <div class="section-header">
+          <h3 class="section-title">⚔️ Gegner im Kampf</h3>
+          <span id="enemies-count" class="count-badge count-danger">0</span>
+        </div>
+        <div id="enemies-grid" class="enemies-grid"></div>
+      </section>
+
+      <!-- Party Cards (Helden-Leiste) -->
+      <section class="panel party-section" aria-label="Heldengruppe">
+        <div class="section-header">
+          <h3 class="section-title">🛡️ Heldengruppe</h3>
+          <div class="party-summary">
+            <span id="party-ready-badge" class="count-badge count-ready hidden">0/0 Bereit</span>
+            <span id="party-count" class="count-badge">0 Helden</span>
+          </div>
+        </div>
+
+        <div id="party-empty" class="party-empty">
+          <div class="party-empty-icon">🧭</div>
+          <p class="party-empty-title">Noch keine Helden in der Taverne</p>
+          <p class="party-empty-sub">Scannt den QR-Code rechts mit dem Smartphone, um jederzeit ins Abenteuer einzusteigen.</p>
+        </div>
+
+        <div id="party-grid" class="party-grid hidden"></div>
+      </section>
+    </section>
+
+    <!-- Right Sidebar: Join QR + Activity Log -->
+    <aside class="side-column">
+      <!-- QR & Join Card (Large in Lobby, Compact during active play) -->
+      <section id="qr-card" class="panel qr-card qr-expanded" aria-label="Beitritt per QR-Code">
+        <div class="section-header qr-card-header">
+          <div class="qr-title-cluster">
+            <h3 class="section-title">📱 Mitspielen</h3>
+            <span id="join-mode-badge" class="count-badge mode-local">📶 Lokal</span>
+          </div>
+          <button id="qr-expand-btn" class="btn btn-xs btn-subtle" type="button" title="QR-Code vergrößern">
+            ⤢ Vergrößern
+          </button>
+        </div>
+
+        <div id="join-pin-badge" class="pin-badge hidden">🔑 PIN geschützt</div>
+
+        <div class="qr-body">
+          <div class="qr-frame" id="qr-frame-click" title="Klicken zum Vergrößern">
+            <img id="qr-image" class="qr-image" alt="QR-Code zum Mitspielen" />
+            <div id="qr-loading" class="qr-loading">QR wird geladen…</div>
+          </div>
+
+          <div class="qr-details">
+            <p class="qr-hint">Jederzeit per Handy beitreten (Drop-in)</p>
+
+            <div class="endpoint-box">
+              <span class="endpoint-label">Einladungs-URL</span>
+              <div class="endpoint-row">
+                <code id="join-url" class="endpoint-code">Lädt…</code>
+                <button class="btn-copy" data-copy-target="join-url" type="button" title="URL kopieren">📋</button>
+              </div>
+            </div>
+
+            <button id="copy-invite-card-btn" class="btn btn-xs btn-gold-outline full-width" type="button">
+              📋 Einladungslink kopieren
+            </button>
+
+            <div class="endpoint-box qr-mcp-box">
+              <span class="endpoint-label">KI-Spielleiter (MCP)</span>
+              <div class="endpoint-row">
+                <code id="mcp-url" class="endpoint-code">Lädt…</code>
+                <button class="btn-copy" data-copy-target="mcp-url" type="button" title="MCP-URL kopieren">📋</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Activity Chronicle -->
+      <section id="screen-chat" class="panel room-chat" aria-label="Gruppenchat">
+        <h3>💬 Gruppenchat</h3>
+        <p class="chat-note">Für alle im Raum sichtbar · kein Spielzug</p>
+        <div class="chat-log" role="log" aria-label="Gruppennachrichten" aria-relevant="additions"></div>
+        <form hidden>
+          <textarea rows="1" maxlength="500" aria-label="Nachricht an die Gruppe" placeholder="Nachricht an alle …" required></textarea>
+          <button type="submit">Senden</button>
+          <span role="alert"></span>
+        </form>
+      </section>
+      <section class="panel log-section" aria-label="Chronik">
+        <div class="section-header">
+          <h3 class="section-title">📜 Chronik</h3>
+          <span id="log-count" class="count-badge">0</span>
+        </div>
+        <ul id="activity-log" class="activity-log">
+          <li class="log-empty">Die Chronik wartet auf den ersten Eintrag…</li>
+        </ul>
+      </section>
+    </aside>
+  </main>
+
+  <!-- Full-Screen QR Modal (Always reachable during play) -->
+  <div id="qr-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="qr-modal-title">
+    <div class="modal-card qr-modal-card">
+      <div class="modal-header">
+        <div class="qr-title-cluster">
+          <h2 id="qr-modal-title" class="modal-title">📱 Dem Abenteuer beitreten</h2>
+          <span id="modal-mode-badge" class="count-badge mode-local">📶 Lokal</span>
+        </div>
+        <button id="qr-modal-close" class="btn-close" type="button" aria-label="Schließen">✕</button>
+      </div>
+      <div class="qr-modal-body">
+        <div class="qr-modal-frame">
+          <img id="qr-modal-image" class="qr-modal-image" alt="Großer QR-Code zum Mitspielen" />
+        </div>
+        <div class="qr-modal-info">
+          <p class="qr-modal-lead">Kamera auf den QR-Code richten, Volk, Klasse &amp; Hintergrund wählen — los geht’s!</p>
+          <div id="modal-pin-badge" class="pin-badge hidden">🔑 PIN geschützt</div>
+          <div class="endpoint-box">
+            <span class="endpoint-label">Einladungs-URL</span>
+            <div class="endpoint-row">
+              <code id="modal-join-url" class="endpoint-code">Lädt…</code>
+              <button class="btn-copy" data-copy-target="modal-join-url" type="button" title="Kopieren">📋</button>
+            </div>
+          </div>
+          <button id="copy-invite-modal-btn" class="btn btn-gold full-width" type="button">
+            📋 Einladungslink kopieren (WhatsApp / Discord)
+          </button>
+          <div class="endpoint-box">
+            <span class="endpoint-label">Lokale URL</span>
+            <div class="endpoint-row">
+              <code id="modal-local-url" class="endpoint-code">Lädt…</code>
+              <button class="btn-copy" data-copy-target="modal-local-url" type="button" title="Kopieren">📋</button>
+            </div>
+          </div>
+          <div class="endpoint-box">
+            <span class="endpoint-label">MCP-Endpunkt für KI-GM</span>
+            <div class="endpoint-row">
+              <code id="modal-mcp-url" class="endpoint-code">Lädt…</code>
+              <button class="btn-copy" data-copy-target="modal-mcp-url" type="button" title="Kopieren">📋</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Chronicle & Save Slots Modal -->
+  <div id="chronicle-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="chronicle-modal-title">
+    <div class="modal-card chronicle-modal-card">
+      <div class="modal-header">
+        <h2 id="chronicle-modal-title" class="modal-title">📜 Chronik &amp; Spielstände</h2>
+        <button id="chronicle-modal-close" class="btn-close" type="button" aria-label="Schließen">✕</button>
+      </div>
+
+      <div class="modal-tabs" role="tablist">
+        <button id="tab-btn-chronicle" class="modal-tab active" type="button" role="tab" aria-selected="true">📜 Abenteuer-Chronik</button>
+        <button id="tab-btn-bestiary" class="modal-tab" type="button" role="tab" aria-selected="false">Bestiarium · <span id="beast-count">0</span></button>
+        <button id="tab-btn-saves" class="modal-tab" type="button" role="tab" aria-selected="false">💾 Spielstände</button>
+      </div>
+
+      <div id="tab-panel-chronicle" class="modal-tab-panel">
+        <div id="chronicle-list" class="chronicle-list">
+          <p class="chronicle-empty">Noch keine abgeschlossenen Abenteuer in der Chronik.</p>
+        </div>
+      </div>
+
+      <div id="tab-panel-bestiary" class="modal-tab-panel hidden"><div id="bestiary"></div></div>
+      <div id="tab-panel-saves" class="modal-tab-panel hidden">
+        <!-- GM Auth Gate for Save Slots (only shown when gmProtected && !isGmUnlocked) -->
+        <div id="saves-auth-gate" class="auth-gate hidden">
+          <p class="auth-gate-title">🔐 GM-Schlüssel erforderlich</p>
+          <p class="auth-gate-sub">Spielstände sind geschützt. Bitte gib den GM-Schlüssel ein, um Spielstände anzuzeigen oder zu laden.</p>
+          <form id="saves-auth-form" class="save-slot-form">
+            <input id="saves-auth-input" type="password" placeholder="GM-Schlüssel eingeben…" required autocomplete="current-password" />
+            <button class="btn btn-gold" type="submit">🔓 Freischalten</button>
+          </form>
+        </div>
+
+        <div id="saves-content">
+          <div class="saves-toolbar">
+            <div class="saves-active-row">
+              <span>Aktiver Spielstand:</span>
+              <span id="saves-active-badge" class="count-badge count-gold">default</span>
+            </div>
+            <form id="save-slot-form" class="save-slot-form">
+              <input id="save-slot-name" type="text" placeholder="Neuer Slot-Name (z. B. kapitel-2)" required maxlength="40" />
+              <button class="btn btn-gold" type="submit">💾 Speichern</button>
+            </form>
+          </div>
+          <div id="saves-feedback" class="gm-feedback hidden" role="status"></div>
+          <div id="saves-list" class="saves-list">
+            <p class="chronicle-empty">Spielstände werden geladen…</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Changelog ("Was ist neu?") Modal -->
+  <div id="changelog-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="changelog-modal-title">
+    <div class="modal-card changelog-modal-card">
+      <div class="modal-header">
+        <div>
+          <h2 id="changelog-modal-title" class="modal-title">✨ Was ist neu?</h2>
+          <p id="changelog-version-sub" class="drawer-subtitle">Aktuelle Version</p>
+        </div>
+        <button id="changelog-modal-close" class="btn-close" type="button" aria-label="Schließen">✕</button>
+      </div>
+      <div id="changelog-body" class="changelog-body">
+        <p class="chronicle-empty">Änderungsprotokoll wird geladen…</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Dramatic Multi-Dice / D20 Roll Overlay -->
+  <div id="roll-overlay" class="roll-overlay hidden" role="status" aria-live="assertive">
+    <div id="roll-card" class="roll-card">
+      <div class="roll-top-meta">
+        <span id="roll-player-name" class="roll-player-name">Held</span>
+        <span id="roll-dice-badge" class="roll-dice-badge">W20</span>
+        <span id="roll-adv-badge" class="roll-adv-badge hidden">Vorteil</span>
+      </div>
+      <div id="roll-reason" class="roll-reason">Würfelprobe</div>
+
+      <div class="d20-stage">
+        <div id="d20-die" class="d20-die">
+          <svg class="d20-svg" viewBox="0 0 120 120" aria-hidden="true">
+            <polygon class="d20-outer" points="60,4 110,32 110,88 60,116 10,88 10,32" />
+            <polygon class="d20-inner" points="60,20 96,42 96,78 60,100 24,78 24,42" />
+            <line class="d20-edge" x1="60" y1="4" x2="60" y2="20" />
+            <line class="d20-edge" x1="110" y1="32" x2="96" y2="42" />
+            <line class="d20-edge" x1="110" y1="88" x2="96" y2="78" />
+            <line class="d20-edge" x1="60" y1="116" x2="60" y2="100" />
+            <line class="d20-edge" x1="10" y1="88" x2="24" y2="78" />
+            <line class="d20-edge" x1="10" y1="32" x2="24" y2="42" />
+          </svg>
+          <span id="d20-number" class="d20-number">20</span>
+        </div>
+
+        <div id="roll-secondary-dice" class="roll-secondary-dice hidden"></div>
+      </div>
+
+      <div id="roll-math" class="roll-math">
+        <span id="roll-natural-pill" class="math-pill">W20: 15</span>
+        <span id="roll-mod-pill" class="math-pill">+3 (INT)</span>
+        <span class="math-eq">=</span>
+        <span id="roll-total-pill" class="math-total">18</span>
+        <span id="roll-vs-label" class="math-vs">gegen</span>
+        <span id="roll-dc-pill" class="math-dc">SG 12</span>
+      </div>
+
+      <div id="roll-outcome-banner" class="roll-outcome-banner">ERFOLG!</div>
+    </div>
+  </div>
+
+  <!-- Collapsible GM Test Console Drawer -->
+  <div id="gm-drawer-backdrop" class="drawer-backdrop hidden"></div>
+  <aside id="gm-drawer" class="gm-drawer hidden" aria-label="GM-Testkonsole">
+    <div class="drawer-header">
+      <div>
+        <h2 class="drawer-title">🛠️ GM-Testkonsole (5e)</h2>
+        <p class="drawer-subtitle">Manuelle Steuerung zum schnellen Testen ohne KI</p>
+      </div>
+      <button id="gm-drawer-close" class="btn-close" type="button" aria-label="Testkonsole schließen">✕</button>
+    </div>
+
+    <div id="gm-feedback" class="gm-feedback hidden" role="status"></div>
+
+    <!-- GM Auth Gate (only shown when gmProtected && !isGmUnlocked) -->
+    <div id="gm-auth-gate" class="auth-gate drawer-auth-gate hidden">
+      <p class="auth-gate-title">🔐 GM-Schlüssel eingeben</p>
+      <p class="auth-gate-sub">Dieser Server ist mit einem GM-Schlüssel geschützt. Bitte entsperren, um die Testkonsole zu nutzen.</p>
+      <form id="gm-auth-form" class="gm-form">
+        <div class="form-row">
+          <label for="gm-auth-input">GM-Schlüssel</label>
+          <input id="gm-auth-input" type="password" placeholder="GM_SECRET eingeben…" required autocomplete="current-password" />
+        </div>
+        <button class="btn btn-gold full-width" type="submit">🔓 Freischalten</button>
+      </form>
+    </div>
+
+    <!-- GM Unlocked Bar (only shown when gmProtected && isGmUnlocked) -->
+    <div id="gm-unlocked-bar" class="gm-unlocked-bar hidden">
+      <span>🔓 GM-Schlüssel aktiv</span>
+      <button id="gm-logout-btn" class="btn btn-xs btn-subtle" type="button">Abmelden</button>
+    </div>
+
+    <div id="gm-drawer-body" class="drawer-body">
+      <!-- 1. Narrate -->
+      <section class="gm-card">
+        <h3 class="gm-card-title">📖 Szene erzählen</h3>
+        <form id="gm-narrate-form" class="gm-form">
+          <div class="form-row">
+            <label for="gm-nar-title">Szenentitel</label>
+            <input id="gm-nar-title" type="text" placeholder="z. B. Der Schatten im Keller" required />
+          </div>
+          <div class="form-row">
+            <label for="gm-nar-desc">Beschreibung</label>
+            <textarea id="gm-nar-desc" rows="3" placeholder="Fackelschein flackert über feuchte Steinwände…" required></textarea>
+          </div>
+          <div class="form-row">
+            <label for="gm-nar-options">Optionale Ideen (eine pro Zeile)</label>
+            <textarea id="gm-nar-options" rows="2" placeholder="Die Runen an der Wand untersuchen&#10;Lautlos die Treppe hinabschleichen"></textarea>
+          </div>
+          <div class="form-row">
+            <label for="gm-nar-image">Szenenbild-URL (optional)</label>
+            <input id="gm-nar-image" type="url" placeholder="https://… (leer = SVG-Artwork)" />
+          </div>
+          <div class="form-grid-2">
+            <div class="form-row">
+              <label for="gm-nar-mood">Stimmung</label>
+              <select id="gm-nar-mood">
+                <option value="tavern">🍺 Taverne</option>
+                <option value="dungeon">🕯️ Verlies</option>
+                <option value="forest">🌲 Wald</option>
+                <option value="combat">⚔️ Kampf</option>
+                <option value="mystery">🔮 Mysterium</option>
+                <option value="city">🏰 Stadt</option>
+                <option value="boss">🐉 Bosskampf</option>
+                <option value="victory">🏆 Triumph</option>
+              </select>
+            </div>
+            <div class="form-row">
+              <label for="gm-nar-status">Spielstatus</label>
+              <select id="gm-nar-status">
+                <option value="exploring">Erkundung</option>
+                <option value="combat">Kampf</option>
+                <option value="lobby">Lobby</option>
+                <option value="ended">Beendet</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-checks">
+            <label class="check-label"><input id="gm-nar-speak" type="checkbox" checked /> Vorlesen (TTS)</label>
+            <label class="check-label"><input id="gm-nar-clear" type="checkbox" checked /> Aktionen leeren</label>
+          </div>
+          <button class="btn btn-gold full-width" type="submit">Szene senden</button>
+        </form>
+      </section>
+
+      <!-- 2. Answer Open Question -->
+      <section class="gm-card">
+        <h3 class="gm-card-title">❓ Offene Frage beantworten</h3>
+        <form id="gm-answer-form" class="gm-form">
+          <div class="form-row">
+            <label for="gm-ans-question">Offene Frage</label>
+            <select id="gm-ans-question"></select>
+          </div>
+          <div class="form-row">
+            <label for="gm-ans-text">Antwort des Spielleiters</label>
+            <textarea id="gm-ans-text" rows="2" placeholder="Die Tür ist unverschlossen, aber du hörst leise Schritte dahinter…" required></textarea>
+          </div>
+          <div class="form-checks">
+            <label class="check-label"><input id="gm-ans-private" type="checkbox" /> Privat (nur Fragesteller)</label>
+            <label class="check-label"><input id="gm-ans-speak" type="checkbox" checked /> Vorlesen (TTS)</label>
+          </div>
+          <button class="btn btn-gold-outline full-width" type="submit">Antwort senden</button>
+        </form>
+      </section>
+
+      <!-- 3. Request Roll (5e: 6 Stats + Multi-Dice) -->
+      <section class="gm-card">
+        <h3 class="gm-card-title">🎲 Würfelprobe / Schaden anfordern</h3>
+        <form id="gm-roll-form" class="gm-form">
+          <div class="form-row">
+            <label for="gm-roll-player">Held</label>
+            <select id="gm-roll-player" class="player-select" required></select>
+          </div>
+          <div class="form-grid-3">
+            <div class="form-row">
+              <label for="gm-roll-stat">Attribut</label>
+              <select id="gm-roll-stat">
+                <option value="STR">STR</option>
+                <option value="GES">GES</option>
+                <option value="KON">KON</option>
+                <option value="INT">INT</option>
+                <option value="WEI">WEI</option>
+                <option value="CHA">CHA</option>
+                <option value="">Keines</option>
+              </select>
+            </div>
+            <div class="form-row">
+              <label for="gm-roll-dice">Würfel</label>
+              <input id="gm-roll-dice" type="text" value="1d20" list="dice-presets" placeholder="1d20, 1d8, 2d6" required />
+              <datalist id="dice-presets">
+                <option value="1d20"></option>
+                <option value="1d4"></option>
+                <option value="1d6"></option>
+                <option value="1d8"></option>
+                <option value="1d10"></option>
+                <option value="1d12"></option>
+                <option value="2d6"></option>
+                <option value="2d8"></option>
+              </datalist>
+            </div>
+            <div class="form-row">
+              <label for="gm-roll-type">Typ</label>
+              <select id="gm-roll-type">
+                <option value="check">Probe</option>
+                <option value="attack">Angriff</option>
+                <option value="save">Rettung</option>
+                <option value="damage">Schaden</option>
+                <option value="heal">Heilung</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-grid-2">
+            <div class="form-row">
+              <label for="gm-roll-dc">SG / RK (optional)</label>
+              <input id="gm-roll-dc" type="number" min="1" max="35" value="12" placeholder="leer bei Schaden" />
+            </div>
+            <div class="form-row">
+              <label for="gm-roll-adv">Modus</label>
+              <select id="gm-roll-adv">
+                <option value="normal">Normal</option>
+                <option value="advantage">Vorteil</option>
+                <option value="disadvantage">Nachteil</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row">
+            <label for="gm-roll-reason">Anlass / Fertigkeit</label>
+            <input id="gm-roll-reason" type="text" placeholder="z. B. Heimlichkeit oder Langschwert-Schaden" value="Mutprobe" required />
+          </div>
+          <button class="btn btn-gold-outline full-width" type="submit">Wurf anfordern</button>
+        </form>
+      </section>
+
+      <!-- 4. XP & Rest -->
+      <section class="gm-card">
+        <h3 class="gm-card-title">✨ XP &amp; Rast</h3>
+        <form id="gm-xp-form" class="gm-form">
+          <div class="form-grid-2">
+            <div class="form-row">
+              <label for="gm-xp-player">Ziel</label>
+              <select id="gm-xp-player" class="player-select-all"></select>
+            </div>
+            <div class="form-row">
+              <label for="gm-xp-amount">XP-Menge</label>
+              <input id="gm-xp-amount" type="number" min="1" max="5000" value="50" required />
+            </div>
+          </div>
+          <div class="form-row">
+            <label for="gm-xp-reason">Grund</label>
+            <input id="gm-xp-reason" type="text" placeholder="z. B. Rätsel gelöst" value="Abenteuer-Fortschritt" />
+          </div>
+          <button class="btn btn-gold-outline full-width" type="submit">✨ XP vergeben</button>
+        </form>
+
+        <div class="gm-divider"></div>
+
+        <div class="gm-form">
+          <div class="form-row">
+            <label for="gm-rest-player">Rast für</label>
+            <select id="gm-rest-player" class="player-select-all"></select>
+          </div>
+          <div class="form-grid-2">
+            <button id="gm-short-rest-btn" class="btn btn-subtle" type="button">⛺ Kurze Rast</button>
+            <button id="gm-long-rest-btn" class="btn btn-subtle" type="button">🌙 Lange Rast</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4b. Merchant Shop Toggle -->
+      <section class="gm-card">
+        <h3 class="gm-card-title">🛒 Händler-Modus</h3>
+        <div class="gm-form">
+          <div class="form-row">
+            <label for="gm-shop-name">Händlername</label>
+            <input id="gm-shop-name" type="text" value="Wandernder Händler" placeholder="z. B. Meister Barnaby" />
+          </div>
+          <div class="form-row">
+            <label for="gm-shop-greeting">Begrüßung (optional)</label>
+            <input id="gm-shop-greeting" type="text" placeholder="Frische Tränke und feine Klingen!" />
+          </div>
+          <div class="form-grid-2">
+            <button id="gm-shop-open-btn" class="btn btn-gold-outline" type="button">🛒 Öffnen</button>
+            <button id="gm-shop-close-btn" class="btn btn-subtle" type="button">🔒 Schließen</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. Secret Whisper -->
+      <section class="gm-card">
+        <h3 class="gm-card-title">🤫 Geheime Nachricht (Flüstern)</h3>
+        <form id="gm-whisper-form" class="gm-form">
+          <div class="form-row">
+            <label for="gm-whisper-player">Held</label>
+            <select id="gm-whisper-player" class="player-select" required></select>
+          </div>
+          <div class="form-row">
+            <label for="gm-whisper-text">Geheimtext (nur auf dem Handy sichtbar)</label>
+            <input id="gm-whisper-text" type="text" placeholder="Du bemerkst ein verstecktes Zeichen…" required />
+          </div>
+          <button class="btn btn-subtle full-width" type="submit">Flüstern senden</button>
+        </form>
+      </section>
+
+      <!-- 6. Enemy Management -->
+      <section class="gm-card">
+        <h3 class="gm-card-title">👹 Gegner verwalten</h3>
+        <form id="gm-enemy-add-form" class="gm-form">
+          <div class="form-row">
+            <label for="gm-enemy-name">Neuer Gegner</label>
+            <input id="gm-enemy-name" type="text" placeholder="z. B. Goblin-Späher" required />
+          </div>
+          <div class="form-grid-2">
+            <div class="form-row">
+              <label for="gm-enemy-hp">HP</label>
+              <input id="gm-enemy-hp" type="number" min="1" max="999" value="14" required />
+            </div>
+            <div class="form-row">
+              <label for="gm-enemy-ac">RK (AC)</label>
+              <input id="gm-enemy-ac" type="number" min="1" max="30" value="12" required />
+            </div>
+          </div>
+          <div class="form-row">
+            <label for="gm-enemy-desc">Kurzbeschreibung</label>
+            <input id="gm-enemy-desc" type="text" placeholder="Rostiger Dolch, grinst hämisch" />
+          </div>
+          <button class="btn btn-danger-outline full-width" type="submit">+ Gegner beschwören</button>
+        </form>
+
+        <div class="gm-divider"></div>
+
+        <div class="gm-form">
+          <div class="form-row">
+            <label for="gm-enemy-select">Aktiver Gegner</label>
+            <select id="gm-enemy-select"></select>
+          </div>
+          <div class="form-row">
+            <label for="gm-enemy-delta">Schaden / Heilung</label>
+            <input id="gm-enemy-delta" type="number" min="1" max="200" value="4" />
+          </div>
+          <div class="btn-row-3">
+            <button id="gm-enemy-dmg-btn" class="btn btn-danger-outline" type="button">💥 Schaden</button>
+            <button id="gm-enemy-heal-btn" class="btn btn-subtle" type="button">💚 Heilen</button>
+            <button id="gm-enemy-del-btn" class="btn btn-subtle" type="button">🗑️ Weg</button>
+          </div>
+          <button id="gm-enemy-clear-btn" class="btn btn-xs btn-subtle full-width" type="button">Alle Gegner leeren</button>
+        </div>
+      </section>
+
+      <!-- 7. Update Player -->
+      <section class="gm-card">
+        <h3 class="gm-card-title">❤️ Held aktualisieren</h3>
+        <form id="gm-player-form" class="gm-form">
+          <div class="form-row">
+            <label for="gm-upd-player">Held</label>
+            <select id="gm-upd-player" class="player-select" required></select>
+          </div>
+          <div class="form-grid-2">
+            <div class="form-row">
+              <label for="gm-upd-hp">HP-Änderung (+/-)</label>
+              <input id="gm-upd-hp" type="number" value="0" />
+            </div>
+            <div class="form-row">
+              <label for="gm-upd-gold">Gold (+/-)</label>
+              <input id="gm-upd-gold" type="number" value="0" />
+            </div>
+          </div>
+          <div class="form-row">
+            <label for="gm-upd-item">Gegenstand hinzufügen</label>
+            <input id="gm-upd-item" type="text" placeholder="z. B. Rostiger Schlüssel" />
+          </div>
+          <button class="btn btn-subtle full-width" type="submit">Änderungen anwenden</button>
+        </form>
+      </section>
+
+      <!-- 8. Reset Game (Keep Heroes vs Full Reset) -->
+      <section class="gm-card gm-card-danger">
+        <h3 class="gm-card-title">🔄 Abenteuer zurücksetzen</h3>
+        <p class="gm-hint">Starte ein neues Abenteuer mit bestehenden Helden oder setze alles komplett zurück.</p>
+        <div class="gm-form">
+          <button id="gm-new-adventure-btn" class="btn btn-gold-outline full-width" type="button">🗺️ Neues Abenteuer (Helden behalten)</button>
+          <button id="gm-reset-btn" class="btn btn-danger full-width" type="button">Komplett zurücksetzen</button>
+        </div>
+      </section>
+    </div>
+  </aside>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/soundEngine.js"></script>
+  <script src="/sceneArt.js"></script>
+  <script src="/bestiary.js"></script>
+  <script src="/chat.js"></script>
+  <script src="/screen.js"></script>
+</body>
+</html>

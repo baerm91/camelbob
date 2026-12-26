@@ -1,0 +1,12 @@
+.online/
+.env
+data/
+node_modules/
+*.log
+
+.vercel
+.env*
+!.env.example
+.railway/
+*.pem
+*.key

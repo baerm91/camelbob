@@ -1,0 +1,103 @@
+# 🐉 D&D 5e Kompakt Couch-RPG (mit KI-Spielleiter via MCP)
+
+Ein lokales Couch-Rollenspiel für Freunde nach **D&D 5e Kompakt**: Ein großer Bildschirm zeigt Szene, Heldengruppe, Gegner, Fragen & Antworten und liest die Erzählung per Sprachausgabe (TTS) vor. Jeder Spieler verbindet sein Smartphone per QR-Code als 5e-Charakterbogen, Aktions- & Frage-Controller, Mehrwürfel-Roller (W4–W20) und geheimen Flüster-Kanal – geleitet von einer KI über das **Model Context Protocol (MCP)**.
+
+## ✨ Highlights
+- **D&D 5e Kompakt**: **8 Völker** (Mensch, Elf, Zwerg, Halbling, Tiefling, Halb-Ork, Drachenblütiger, Gnom), **12 Kernklassen**, **6 Attribute** (`STR`, `GES`, `KON`, `INT`, `WEI`, `CHA`), **16 Fertigkeiten** mit Übungsbonus, **RK (AC)**, **W4–W20 Schadens-/Heilungswürfel** und **Zauberplätze**.
+- **Fragen & dynamische Optionen (Anti-Railroading)**: Spieler können jederzeit unverbindliche Rückfragen an den Spielleiter stellen, ohne ihre Aktion zu verbrauchen, und erhalten optionale Aktionsvorschläge direkt aufs Handy.
+- **Hintergrundgeschichte, Charakter-Editor, XP & Level-Up**: Optionale Backstory mit Zufallsideen, jederzeit anpassbarer Charakter (Name, Volk mit automatischer Werte-Neuberechnung, Icon), Erfahrungspunkte, interaktives Aufleveln auf dem Handy sowie Kurze & Lange Rast.
+- **Händler-Shop & nutzbare Items**: Der Spielleiter kann jederzeit einen Händler mit 14 D&D-Waren (Tränke, Waffen +1, Rüstungen +1 RK, Ausrüstung, Magie) öffnen; Spieler kaufen direkt am Handy ein und trinken Heiltränke/Gegengifte per Fingertipp.
+- **Soundscape, Szenen-Art, Abenteuer-Chronik & Mehrfach-Spielstände**: Prozedurale Web-Audio-Atmosphäre + SFX mit TTS-Auto-Ducking, Dark-Fantasy-Szenengrafiken (oder eigene `imageUrl`), dauerhafte Abenteuer-Chronik und mehrere Speicherplätze (`data/savegame.json` & `data/saves/*.json`).
+- **Nahtloses Drop-In & Drop-Out**: Spieler können jederzeit mitten im Abenteuer beitreten, pausieren oder die Gruppe verlassen, ohne die Runde zu blockieren.
+
+---
+
+## 🚀 Starten
+
+Voraussetzung: **Node.js 18+**
+
+- **Windows (Doppelklick – Lokal im WLAN):** Einfach `start.bat` im Projektordner ausführen (installiert bei Bedarf automatisch `npm install`, startet den Server und öffnet den gemeinsamen Bildschirm im Browser).
+- **Windows (Doppelklick – Online übers Internet):** `start-online.bat` startet Server + Cloudflare Tunnel für Freunde aus der Ferne. Details zu Cloud-Hosting (Railway, Render, Fly.io, Docker), `ROOM_PIN` & `GM_SECRET` siehe **[DEPLOY.md](DEPLOY.md)**.
+- **Terminal:**
+  ```bash
+  npm install
+  npm start
+  ```
+
+Standardmäßig läuft der Server auf Port `3000` (konfigurierbar über `PORT`).
+
+- **Gemeinsamer Bildschirm (TV / Laptop):** `http://localhost:3000/screen`
+- **Handy-Controller (lokal zum Testen):** `http://localhost:3000/play`
+- **MCP Streamable HTTP Endpunkt:** `http://localhost:3000/mcp`
+
+---
+
+## 📱 Handys per QR-Code verbinden
+
+1. Stelle sicher, dass PC/Laptop und alle Smartphones im **selben WLAN** sind.
+2. Öffne `http://localhost:3000/screen` auf dem gemeinsamen Bildschirm.
+3. Scanne den angezeigten **QR-Code** mit dem Smartphone.
+4. Heldennamen, **Volk**, **Klasse** und optional eine **Hintergrundgeschichte** wählen und loslegen!
+   - Geht das Handy in den Standby, verbindet es sich automatisch wieder.
+   - Über **Pause** oder **Verlassen** können Spieler jederzeit aussetzen oder aussteigen.
+
+*(Hinweis unter Windows: Falls Handys die Seite nicht erreichen, ggf. Port `3000` in der Windows-Firewall für private Netzwerke freigeben.)*
+
+---
+
+## 🤖 KI-Spielleiter via MCP verbinden
+
+### Option 1: Streamable HTTP (empfohlen)
+Verbinde deinen MCP-Client (z. B. Antigravity, Cursor, VS Code, MCP Inspector) direkt mit:
+
+```text
+http://localhost:3000/mcp
+```
+
+Beispiel-Konfiguration:
+```json
+{
+  "mcpServers": {
+    "dnd-5e-gm": {
+      "url": "http://localhost:3000/mcp"
+    }
+  }
+}
+```
+
+### Option 2: Stdio (z. B. Claude Desktop)
+Starte zuerst den Spielserver (`start.bat` oder `npm start`) und trage `src/mcp-stdio.js` in deinem MCP-Client ein:
+
+```json
+{
+  "mcpServers": {
+    "dnd-5e-gm": {
+      "command": "node",
+      "args": ["D:/Prog-Proj/Camelbob/src/mcp-stdio.js"],
+      "env": {
+        "DND_SERVER_URL": "http://localhost:3000"
+      }
+    }
+  }
+}
+```
+
+---
+
+## 🧰 Verfügbare MCP-Tools & Prompts
+
+- **Prompt `dnd_5e_gm`** *(Alias `dnd_lite_gm`)*: Deutsche Spielleiter-Anweisungen für D&D 5e Kompakt (inkl. Anti-Railroading-Regel für Fragen & Optionen, Backstory-Einbindung, W4–W20, XP/Level-Up & Rast).
+- `get_game_state` – Vollständigen Spielzustand (Kampagne, Szene, Helden, Gegner, offene Fragen, Log) abrufen.
+- `wait_for_players` – Auf Aktionen (`actions`), Würfelproben (`rolls`) oder Aktivität (`any`) warten; weckt bei offenen Spielerfragen sofort mit `event: "question"`. Liefert die Zugübersicht inklusive bereits eingereichter Aktionen, bei Würfelproben den letzten Wurf je Held. Bei Zeitüberschreitung kommt nur der Status mit ggf. fehlenden Namen und offenen Fragen. Nach einem Spielstandwechsel oder für weitere Details erneut `get_game_state` abrufen.
+- `narrate` – Neue Szene erzählen (mit `mood`, TTS-Option und optionalen `suggestedOptions`).
+- `answer_question` – Offene Spielerfrage öffentlich oder privat (`isPrivate`) beantworten, ohne Aktionen zu löschen.
+- `whisper_player` – Geheime Nachricht direkt aufs Handy eines einzelnen Spielers senden.
+- `request_roll` – W20-Proben/Angriffe/Rettungswürfe (inkl. Fertigkeit & Übungsbonus) oder Schadens-/Heilungswürfel (`1d8`, `2d6`, `1d12` usw.) anfordern.
+- `update_player` – HP, Max-HP, RK, Gold, Zauberplätze, XP, Backstory, Inventar und Zustände anpassen.
+- `award_xp` – Erfahrungspunkte an einen Helden oder die ganze Gruppe vergeben.
+- `rest_party` – Kurze (`short`) oder lange (`long`) Rast durchführen.
+- `manage_enemies` – Gegner hinzufügen, verletzen, heilen, entfernen oder Kampf beenden.
+- `manage_shop` – Händler-Shop öffnen (`open`, Standard-Katalog oder eigene Waren) oder schließen (`close`).
+- `record_chronicle` – Abgeschlossene Quest samt besiegten Bossen in der Abenteuer-Chronik verewigen.
+- `set_campaign` – Titel, Setting, Akt und Status der Kampagne setzen.
+- `reset_game` – Sitzung zurücksetzen (mit `keepHeroes: true` bleiben alle Helden für das nächste Abenteuer erhalten).

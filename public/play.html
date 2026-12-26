@@ -1,0 +1,827 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0d0f14" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>D&amp;D 5e Kompakt – Helden-Controller</title>
+  <link rel="stylesheet" href="/play.css" />
+  <link rel="stylesheet" href="/chat.css" />
+  <link rel="stylesheet" href="/bestiary.css" />
+  <link rel="stylesheet" href="/dice.css" />
+</head>
+<body>
+  <!-- Connection banner (hidden when connected) -->
+  <div id="conn-banner" class="conn-banner hidden" role="status" aria-live="polite">
+    <span class="conn-dot"></span>
+    <span id="conn-banner-text">Verbindung wird hergestellt…</span>
+  </div>
+
+  <!-- Toast notification container -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <!-- Reconnecting overlay -->
+  <div id="reconnect-screen" class="screen reconnect-screen hidden">
+    <div class="reconnect-card">
+      <div class="reconnect-spinner">🎲</div>
+      <h2>Verbinde mit deinem Helden…</h2>
+      <p>Einen Moment, dein Abenteuer wird geladen.</p>
+    </div>
+  </div>
+
+  <!-- ==================== JOIN SCREEN (D&D 5e KOMPAKT) ==================== -->
+  <main id="join-screen" class="screen join-screen">
+    <header class="join-header">
+      <div class="join-crest">🐉</div>
+      <h1>D&amp;D 5e Kompakt</h1>
+      <p class="join-subtitle">Erstelle deinen Helden – Einstieg jederzeit möglich!</p>
+      <button id="join-whats-new-btn" type="button" class="btn-chip-inline join-whats-new-btn hidden">
+        ✨ Was ist neu? <span id="join-version-tag"></span>
+      </button>
+    </header>
+
+    <!-- 0. Room PIN (shown only when pinRequired === true) -->
+    <section id="room-pin-section" class="join-form-section room-pin-section hidden">
+      <label for="room-pin-input" class="field-label">🔑 Raum-PIN</label>
+      <div class="name-input-row">
+        <input
+          id="room-pin-input"
+          type="text"
+          inputmode="text"
+          maxlength="32"
+          placeholder="PIN vom Gastgeber eingeben…"
+          autocomplete="off"
+          autocorrect="off"
+        />
+        <button id="pin-reconnect-btn" type="button" class="btn-primary pin-reconnect-btn hidden">
+          🔓 Verbinden
+        </button>
+      </div>
+      <p id="room-pin-hint" class="room-pin-hint hidden"></p>
+    </section>
+
+    <!-- 1. Hero Name -->
+    <section class="join-form-section">
+      <label for="hero-name-input" class="field-label">1. Heldenname</label>
+      <div class="name-input-row">
+        <input
+          id="hero-name-input"
+          type="text"
+          maxlength="28"
+          placeholder="z.B. Lyra, Thorin, Kaelen…"
+          autocomplete="off"
+          autocorrect="off"
+        />
+        <button id="random-name-btn" type="button" class="icon-btn" title="Zufälligen Namen würfeln" aria-label="Zufälligen Namen würfeln">
+          🎲
+        </button>
+      </div>
+    </section>
+
+    <!-- 2. Race Picker -->
+    <section class="race-picker-section">
+      <div class="section-header-row">
+        <span class="field-label">2. Volk wählen</span>
+        <span id="selected-race-badge" class="selected-class-badge hidden"></span>
+      </div>
+      <div id="race-grid" class="race-grid" role="radiogroup" aria-label="D&D Völker">
+        <div class="loading-placeholder">Lade Völker…</div>
+      </div>
+      <div id="race-trait-preview" class="race-trait-preview hidden">
+        <strong id="race-trait-name"></strong>: <span id="race-trait-desc"></span>
+      </div>
+    </section>
+
+    <!-- 3. Class Picker -->
+    <section class="class-picker-section">
+      <div class="section-header-row">
+        <span class="field-label">3. Klasse wählen (12 Klassen)</span>
+        <span id="selected-class-badge" class="selected-class-badge hidden"></span>
+      </div>
+      <div id="class-grid" class="class-grid" role="radiogroup" aria-label="D&D Klassen">
+        <div class="loading-placeholder">Lade Klassen…</div>
+      </div>
+    </section>
+
+    <!-- Live Race + Class Preview -->
+    <section id="class-preview" class="class-preview hidden" aria-live="polite">
+      <div class="preview-top">
+        <span id="preview-icon" class="preview-icon"></span>
+        <div class="preview-title-wrap">
+          <h2 id="preview-name"></h2>
+          <p id="preview-tagline"></p>
+        </div>
+        <div class="preview-vitals-pills">
+          <span class="preview-hp-pill">❤️ <span id="preview-hp"></span></span>
+          <span class="preview-ac-pill">🛡️ RK <span id="preview-ac"></span></span>
+        </div>
+      </div>
+
+      <div id="preview-stats" class="preview-stats-6"></div>
+
+      <div class="preview-block">
+        <div class="preview-block-label">🎯 Geübte Fertigkeiten</div>
+        <div id="preview-skills" class="preview-pills-row"></div>
+      </div>
+
+      <div class="preview-block">
+        <div class="preview-block-label">⚔️ Waffen &amp; Schaden</div>
+        <div id="preview-weapons" class="preview-pills-row"></div>
+      </div>
+
+      <div id="preview-spells-block" class="preview-block hidden">
+        <div class="preview-block-label">🔮 Zauber (<span id="preview-slots"></span> Plätze)</div>
+        <div id="preview-spells" class="preview-pills-row"></div>
+      </div>
+
+      <div class="preview-ability">
+        <div class="preview-ability-title">✨ <span id="preview-ability-name"></span></div>
+        <p id="preview-ability-desc"></p>
+      </div>
+
+      <div class="preview-gear">
+        <span>🎒 <span id="preview-inventory"></span></span>
+        <span class="preview-gold">🪙 <span id="preview-gold"></span> Gold</span>
+      </div>
+    </section>
+
+    <!-- 4. Backstory (optional) -->
+    <section class="join-form-section backstory-create-section">
+      <div class="section-header-row">
+        <label for="join-backstory-input" class="field-label">4. 📜 Hintergrundgeschichte (optional)</label>
+        <button id="random-backstory-btn" type="button" class="btn-chip-inline">🎲 Zufallsidee</button>
+      </div>
+      <textarea
+        id="join-backstory-input"
+        class="backstory-textarea"
+        rows="3"
+        maxlength="600"
+        placeholder="Wer bist du, was treibt dich an, welches Geheimnis trägst du mit dir? (Kannst du auch später im Held-Tab bearbeiten.)"
+      ></textarea>
+    </section>
+
+    <div id="join-error" class="inline-error hidden" role="alert"></div>
+
+    <div class="join-footer">
+      <button id="join-submit-btn" type="button" class="btn-primary btn-large" disabled>
+        ⚔️ Abenteuer beitreten
+      </button>
+    </div>
+  </main>
+
+  <!-- ==================== ACTIVE PLAY SCREEN ==================== -->
+  <div id="play-screen" class="screen play-screen hidden">
+    <!-- Top Header -->
+    <header class="play-header">
+      <div class="hero-mini">
+        <span id="hdr-icon" class="hdr-icon">⚔️</span>
+        <div class="hdr-info">
+          <div class="hdr-name-row">
+            <span id="hdr-name" class="hdr-name">Held</span>
+            <span id="hdr-level" class="hdr-level-pill">Lv 1</span>
+          </div>
+          <div class="hdr-meta">
+            <span id="hdr-class">Klasse</span>
+            <span class="hdr-sep">•</span>
+            <span id="hdr-hp" class="hdr-hp">❤️ 12/12</span>
+            <span class="hdr-sep">•</span>
+            <span id="hdr-ac" class="hdr-ac">🛡️ 12</span>
+          </div>
+        </div>
+      </div>
+      <div class="hdr-actions">
+        <button id="hdr-whats-new-btn" type="button" class="hdr-btn hdr-btn-icon" title="Was ist neu?" aria-label="Was ist neu?">
+          <span>✨</span>
+        </button>
+        <button id="pause-btn" type="button" class="hdr-btn" title="Pausieren / Fortsetzen">
+          <span id="pause-btn-icon">⏸</span>
+          <span id="pause-btn-label" class="hdr-btn-label">Pause</span>
+        </button>
+        <button id="leave-btn" type="button" class="hdr-btn hdr-btn-danger" title="Abenteuer verlassen">
+          <span>🚪</span>
+          <span class="hdr-btn-label">Verlassen</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Paused Banner -->
+    <div id="paused-banner" class="paused-banner hidden">
+      <span>⏸ Du pausierst gerade – die Gruppe wartet nicht auf dich.</span>
+      <button id="resume-inline-btn" type="button" class="btn-small">▶ Weiter</button>
+    </div>
+
+    <!-- Level Up Header Banner -->
+    <button id="header-levelup-banner" type="button" class="levelup-banner hidden">
+      <span class="levelup-sparkle">✨</span>
+      <span id="header-levelup-text">LEVEL UP! Aufleveln auf Stufe 2</span>
+    </button>
+
+    <!-- Shop Open Header Banner -->
+    <button id="header-shop-banner" type="button" class="shop-banner hidden">
+      <span>🛒</span>
+      <span id="header-shop-text">Händler ist geöffnet! Tippen zum Einkaufen</span>
+    </button>
+
+    <!-- Pending Roll Reminder Banner -->
+    <button id="pending-roll-banner" type="button" class="pending-roll-banner hidden">
+      <span class="roll-banner-pulse">🎲</span>
+      <span id="pending-roll-banner-text">Würfelprobe erforderlich! Tippen zum Würfeln</span>
+    </button>
+
+    <!-- Main Scrollable Tab Views -->
+    <main class="tab-content-area">
+      <!-- TAB 1: AKTION -->
+      <section id="tab-action" class="tab-panel active" role="tabpanel">
+        <!-- Scene Card -->
+        <article id="scene-card" class="card scene-card">
+          <div class="scene-top-row">
+            <span id="scene-mood-badge" class="mood-badge">🍺 Taverne</span>
+            <span id="scene-round-badge" class="round-badge">Runde 1</span>
+          </div>
+          <h2 id="scene-title" class="scene-title">Warten auf die Helden…</h2>
+          <img hidden class="game-art" id="scene-picture" alt="">
+          <details id="scene-intro" hidden open>
+            <summary>Prolog</summary>
+            <p class="scene-description"></p>
+          </details>
+          <p id="scene-description" class="scene-description"></p>
+        </article>
+
+        <!-- Combat Enemies Card -->
+        <article id="enemies-card" class="card enemies-card hidden">
+          <div class="card-title-row">
+            <h3>⚔️ Gegner im Kampf</h3>
+          </div>
+          <div id="enemies-list" class="enemies-list"></div>
+        </article>
+
+        <!-- Ask GM Question Card (non-binding, anti-railroading) -->
+        <article class="card qa-card">
+          <button id="qa-toggle-btn" type="button" class="qa-toggle-btn" aria-expanded="false">
+            <span class="qa-toggle-left">
+              <span>❓</span>
+              <span>Erst nachfragen <small>(verbraucht keine Aktion)</small></span>
+            </span>
+            <span class="qa-toggle-right">
+              <span id="qa-count-badge" class="qa-count-badge hidden">0</span>
+              <span id="qa-chevron" class="qa-chevron">▾</span>
+            </span>
+          </button>
+
+          <div id="qa-body" class="qa-body hidden">
+            <div class="qa-input-row">
+              <input
+                id="qa-input"
+                type="text"
+                maxlength="280"
+                placeholder="z.B. Wie hoch ist die Mauer? Ist die Wache abgelenkt?"
+              />
+              <button id="qa-send-btn" type="button" class="btn-secondary qa-send-btn">Fragen</button>
+            </div>
+            <div id="qa-error" class="inline-error hidden" role="alert"></div>
+            <div id="qa-list" class="qa-list"></div>
+          </div>
+        </article>
+
+        <!-- Action Submission / Suggested Options Card -->
+        <article class="card action-card">
+          <div class="card-title-row">
+            <h3>Deine Aktion</h3>
+            <span id="action-status-pill" class="status-pill hidden">Eingereicht ✓</span>
+          </div>
+
+          <!-- Submitted State View -->
+          <div id="action-submitted-view" class="action-submitted-view hidden">
+            <div class="submitted-quote" id="submitted-action-text"></div>
+            <div class="submitted-footer">
+              <span class="submitted-hint">⏳ Warte auf Gruppe &amp; Spielleiter…</span>
+              <button id="edit-action-btn" type="button" class="btn-secondary btn-small">
+                ✏️ Ändern
+              </button>
+            </div>
+          </div>
+
+          <!-- Action Input Form -->
+          <div id="action-input-view" class="action-input-view">
+            <!-- Dynamic Suggested Options from GM -->
+            <div id="suggested-options-wrap" class="suggested-options-wrap hidden">
+              <div class="suggested-label">💡 Ideen vom Spielleiter (antippen &amp; anpassen):</div>
+              <div id="suggested-options-list" class="suggested-options-list"></div>
+            </div>
+
+            <!-- Fallback / Hero Quick Chips -->
+            <div class="quick-chips" id="quick-chips" aria-label="Schnellaktionen"></div>
+
+            <div class="textarea-wrap">
+              <textarea
+                id="action-textarea"
+                rows="3"
+                maxlength="400"
+                placeholder="Was tut dein Held? Beschreibe deine verbindliche Aktion oder nutze das Mikrofon…"
+              ></textarea>
+              <div class="textarea-meta">
+                <span id="voice-status" class="voice-status"></span>
+                <span id="char-counter" class="char-counter">0 / 400</span>
+              </div>
+            </div>
+
+            <div id="action-error" class="inline-error hidden" role="alert"></div>
+
+            <div class="action-buttons-row">
+              <button id="voice-btn" type="button" class="btn-voice hidden" aria-label="Spracheingabe starten">
+                <span class="voice-icon">🎤</span>
+                <span class="voice-label">Sprechen</span>
+              </button>
+              <button id="submit-action-btn" type="button" class="btn-primary btn-submit-action">
+                ⚔️ Aktion absenden
+              </button>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <!-- TAB 2: HELD (5e CHARAKTERBOGEN) -->
+      <section id="tab-hero" class="tab-panel" role="tabpanel">
+        <!-- Level Up CTA inside Hero Tab -->
+        <button id="hero-levelup-btn" type="button" class="btn-levelup-card hidden">
+          <span>✨</span>
+          <span id="hero-levelup-btn-text">Aufleveln auf Stufe 2!</span>
+        </button>
+
+        <!-- Shop CTA inside Hero Tab (when shop is open) -->
+        <button id="hero-shop-btn" type="button" class="btn-shop-card hidden">
+          <span>🛒</span>
+          <span id="hero-shop-btn-text">Händler besuchen</span>
+        </button>
+
+        <!-- Hero Vitals Card -->
+        <article class="card hero-vitals-card">
+          <div class="hero-identity-row">
+            <div id="hero-big-icon" class="hero-big-icon">⚔️</div>
+            <div class="hero-identity-text">
+              <div class="hero-name-level-row">
+                <h2 id="hero-full-name">Held</h2>
+                <span id="hero-level-badge" class="level-badge">Stufe 1</span>
+              </div>
+              <div id="hero-class-subtitle" class="hero-class-subtitle">Volk · Klasse</div>
+            </div>
+            <div class="hero-header-btns">
+              <button id="scroll-backstory-btn" type="button" class="btn-chip-inline" title="Zur Hintergrundgeschichte">
+                📜 Geschichte
+              </button>
+              <button id="edit-char-btn" type="button" class="btn-chip-inline" title="Charakter bearbeiten">
+                ✏️ Bearbeiten
+              </button>
+            </div>
+          </div>
+
+          <!-- Core 5e Combat Badges: AC, Proficiency, Gold -->
+          <div class="combat-badges-row">
+            <div class="combat-stat-pill">
+              <span class="cs-lbl">RK (AC)</span>
+              <strong id="hero-ac">🛡️ 12</strong>
+            </div>
+            <div class="combat-stat-pill">
+              <span class="cs-lbl">Übungsbonus</span>
+              <strong id="hero-prof">⭐ +2</strong>
+            </div>
+            <div class="combat-stat-pill">
+              <span class="cs-lbl">Gold</span>
+              <strong>🪙 <span id="hero-gold">0</span></strong>
+            </div>
+          </div>
+
+          <!-- HP Bar -->
+          <div class="hp-section">
+            <div class="hp-label-row">
+              <span>Lebenspunkte (HP)</span>
+              <strong id="hero-hp-text">12 / 12</strong>
+            </div>
+            <div class="hp-bar-track">
+              <div id="hero-hp-fill" class="hp-bar-fill" style="width: 100%"></div>
+            </div>
+          </div>
+
+          <!-- XP Bar -->
+          <div class="xp-section">
+            <div class="hp-label-row">
+              <span>Erfahrung (XP)</span>
+              <strong id="hero-xp-text">0 / 100 XP</strong>
+            </div>
+            <div class="xp-bar-track">
+              <div id="hero-xp-fill" class="xp-bar-fill" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <!-- Racial Trait -->
+          <div id="hero-race-trait-box" class="race-trait-box hidden">
+            <strong id="hero-race-trait-title"></strong>
+            <span id="hero-race-trait-desc"></span>
+          </div>
+
+          <!-- Conditions -->
+          <div class="conditions-section">
+            <span class="mini-label">Zustände:</span>
+            <div id="hero-conditions" class="conditions-list">
+              <span class="condition-empty">Keine</span>
+            </div>
+          </div>
+        </article>
+
+        <!-- Editable Backstory (prominently at TOP of Hero Tab!) -->
+        <article id="hero-backstory-card" class="card backstory-card">
+          <div class="card-title-row">
+            <h3>Hintergrundgeschichte</h3>
+            <button id="hero-backstory-random-btn" type="button" class="btn-chip-inline">🎲 Idee</button>
+          </div>
+          <textarea
+            id="hero-backstory-textarea" aria-label="Hintergrundgeschichte" aria-describedby="backstory-save-status"
+            class="backstory-textarea"
+            rows="3"
+            maxlength="600"
+            placeholder="Erzähle dem Spielleiter etwas über deine Vergangenheit, Ziele oder Geheimnisse…"
+          ></textarea>
+          <div class="backstory-footer">
+            <span id="backstory-save-status" class="backstory-status" role="status"></span>
+            <button type="button" class="btn-chip-inline hidden" id="discard-story">Verwerfen</button>
+            <button id="save-backstory-btn" type="button" class="btn-secondary btn-small">💾 Speichern</button>
+          </div>
+        </article>
+
+        <!-- 6 Attributes Grid -->
+        <section class="stats-grid-6" id="hero-stats-grid" aria-label="6 Attribute"></section>
+
+        <!-- Proficient Skills -->
+        <article class="card skills-card">
+          <div class="card-title-row">
+            <h3>🎯 Geübte Fertigkeiten</h3>
+          </div>
+          <div id="hero-skills-list" class="skills-pills"></div>
+        </article>
+
+        <!-- Weapons & Attacks -->
+        <article class="card weapons-card">
+          <div class="card-title-row">
+            <h3>⚔️ Waffen &amp; Angriffe</h3>
+          </div>
+          <div id="hero-weapons-list" class="weapons-list"></div>
+        </article>
+
+        <!-- Spellcasting (hidden for non-casters) -->
+        <article id="hero-spells-card" class="card spells-card hidden">
+          <div class="card-title-row">
+            <h3>🔮 Zauberplätze &amp; Magie</h3>
+            <span id="hero-slots-text" class="muted-count">2 / 2</span>
+          </div>
+          <div id="hero-slots-pips" class="slots-pips"></div>
+          <div id="hero-cantrips-wrap" class="spell-group hidden">
+            <span class="mini-label">Zaubertricks (unbegrenzt):</span>
+            <div id="hero-cantrips-list" class="spell-pills"></div>
+          </div>
+          <div id="hero-spells-wrap" class="spell-group hidden">
+            <span class="mini-label">Zauber (je 1 Platz)</span>
+            <div id="hero-spells-list" class="spell-pills"></div>
+          </div>
+        </article>
+
+        <!-- Signature Ability -->
+        <article class="card ability-card">
+          <div class="card-title-row">
+            <h3>✨ <span id="hero-ability-name">Fähigkeit</span></h3>
+          </div>
+          <p id="hero-ability-desc" class="ability-desc"></p>
+        </article>
+
+        <!-- Equipped Slots & Backpack (Diablo-Style) -->
+        <article class="card inventory-card">
+          <div class="card-title-row">
+            <h3>⚔️ Ausgerüstet</h3>
+            <span class="muted-count">Antippen zum Prüfen</span>
+          </div>
+          <div id="equipped-slots-grid" class="equipped-slots-grid"></div>
+
+          <div class="backpack-header">
+            <div class="card-title-row" style="margin-bottom: 6px;">
+              <h3>🎒 Rucksack</h3>
+              <span id="inventory-count" class="muted-count">0 / 12 Plätze</span>
+            </div>
+            <div class="capacity-bar-track">
+              <div id="inventory-capacity-fill" class="capacity-bar-fill" style="width: 0%"></div>
+            </div>
+          </div>
+          <ul id="hero-inventory" class="inventory-list"></ul>
+        </article>
+
+        <!-- Party Status -->
+        <article class="card party-card">
+          <div class="card-title-row">
+            <h3>👥 Gefährten</h3>
+            <span id="party-count" class="muted-count">0</span>
+          </div>
+          <div id="party-list" class="party-list"></div>
+        </article>
+
+        <details class="card beast-book">
+          <summary>Bestiarium · <span id="beast-count">0</span></summary>
+          <div id="bestiary"></div>
+        </details>
+
+        <!-- Adventure Chronicle (collapsible) -->
+        <article class="card chronicle-card">
+          <button id="chronicle-toggle-btn" type="button" class="chronicle-toggle-btn" aria-expanded="false">
+            <span class="chronicle-toggle-left">
+              <span>📜</span>
+              <span>Abenteuer-Chronik</span>
+            </span>
+            <span class="qa-toggle-right">
+              <span id="chronicle-count-badge" class="muted-count">0</span>
+              <span id="chronicle-chevron" class="qa-chevron">▾</span>
+            </span>
+          </button>
+          <div id="chronicle-body" class="chronicle-body hidden">
+            <div id="chronicle-list" class="chronicle-list"></div>
+          </div>
+        </article>
+      </section>
+
+      <section id="tab-chat" class="tab-panel room-chat" role="tabpanel" aria-label="Gruppenchat">
+        <h3>💬 Gruppenchat</h3>
+        <p class="chat-note">Für alle im Raum sichtbar · kein Spielzug</p>
+        <div class="chat-log" role="log" aria-label="Gruppennachrichten" aria-relevant="additions"></div>
+        <form>
+          <textarea rows="1" maxlength="500" aria-label="Nachricht an die Gruppe" placeholder="Nachricht an alle …" required></textarea>
+          <button type="submit">Senden</button>
+          <span role="alert"></span>
+        </form>
+      </section>
+      <!-- TAB 3: GEHEIM (FLÜSTERN) -->
+      <section id="tab-whispers" class="tab-panel" role="tabpanel">
+        <article class="card whispers-intro-card">
+          <h3>🤫 Geheime Nachrichten</h3>
+          <p>Nur du kannst diese Flüsternachrichten vom Spielleiter lesen. Behalte sie für dich – oder teile sie am Tisch!</p>
+        </article>
+        <div id="whispers-list" class="whispers-list">
+          <div class="empty-state">
+            <div class="empty-icon">🕯️</div>
+            <p>Noch keine geheimen Nachrichten vom Spielleiter.</p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Navigation Bar -->
+    <nav class="bottom-nav" role="tablist" aria-label="Hauptnavigation">
+      <button type="button" class="nav-tab active" data-tab="action" role="tab" aria-selected="true">
+        <span class="nav-icon">⚔️</span>
+        <span class="nav-label">Aktion</span>
+      </button>
+      <button type="button" class="nav-tab" data-tab="hero" role="tab" aria-selected="false">
+        <span class="nav-icon-wrap">
+          <span class="nav-icon">🛡️</span>
+          <span id="hero-tab-badge" class="levelup-dot hidden">✨</span>
+        </span>
+        <span class="nav-label">Held</span>
+      </button>
+      <button type="button" class="nav-tab" data-tab="chat" role="tab" aria-selected="false">
+        <span class="nav-icon-wrap"><span class="nav-icon">💬</span><span id="chat-badge" class="unread-badge hidden"></span></span>
+        <span class="nav-label">Chat</span>
+      </button>
+      <button type="button" class="nav-tab" data-tab="whispers" role="tab" aria-selected="false">
+        <span class="nav-icon-wrap">
+          <span class="nav-icon">🤫</span>
+          <span id="whisper-badge" class="unread-badge hidden">0</span>
+        </span>
+        <span class="nav-label">Geheim</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- ==================== DICE ROLL MODAL (W20 & W4-W12) ==================== -->
+  <div id="roll-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="roll-modal-title">
+    <div class="modal-card roll-modal-card">
+      <div class="roll-modal-header">
+        <span id="roll-type-tag" class="roll-tag">🎲 Würfelprobe</span>
+        <span id="roll-advantage-badge" class="advantage-badge hidden"></span>
+      </div>
+
+      <h2 id="roll-modal-title" class="roll-reason">Würfelprobe</h2>
+      <div id="roll-skill-pill" class="roll-skill-pill hidden"></div>
+
+      <div class="roll-meta-grid">
+        <div class="roll-meta-box">
+          <span id="roll-meta-1-label" class="roll-meta-label">Attribut</span>
+          <strong id="roll-stat-display">STR (+0)</strong>
+        </div>
+        <div class="roll-meta-box">
+          <span id="roll-meta-2-label" class="roll-meta-label">Schwierigkeit</span>
+          <strong id="roll-dc-display">SG 12</strong>
+        </div>
+      </div>
+
+      <!-- Animated Die Display -->
+      <div class="d20-stage">
+        <div id="d20-die" class="d20-die">
+          <span id="d20-value" class="d20-value">20</span>
+        </div>
+        <div id="roll-subdice" class="roll-subdice hidden"></div>
+      </div>
+
+      <!-- Result Breakdown -->
+      <div id="roll-result-box" class="roll-result-box hidden">
+        <div id="roll-equation" class="roll-equation"></div>
+        <div id="roll-outcome-banner" class="roll-outcome-banner"></div>
+      </div>
+
+      <div id="roll-error" class="inline-error hidden"></div>
+
+      <div class="roll-modal-actions">
+        <button id="roll-execute-btn" type="button" class="btn-primary btn-large btn-roll-dice">
+          🎲 W20 würfeln!
+        </button>
+        <button id="roll-close-btn" type="button" class="btn-secondary btn-large hidden">
+          Weiter
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== LEVEL-UP MODAL ==================== -->
+  <div id="levelup-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="levelup-modal-title">
+    <div class="modal-card levelup-modal-card">
+      <div class="levelup-modal-head">
+        <span class="roll-tag">✨ Stufenaufstieg</span>
+        <h2 id="levelup-modal-title">Stufe 1 → Stufe 2</h2>
+        <p id="levelup-modal-desc">Wähle <strong>+1</strong> auf eines deiner 6 Attribute. Deine maximalen Lebenspunkte steigen automatisch!</p>
+      </div>
+
+      <div id="levelup-stat-grid" class="levelup-stat-grid" role="radiogroup" aria-label="Attribut verbessern"></div>
+
+      <div id="levelup-error" class="inline-error hidden"></div>
+
+      <div class="confirm-actions">
+        <button id="levelup-cancel-btn" type="button" class="btn-secondary">Später</button>
+        <button id="levelup-confirm-btn" type="button" class="btn-primary" disabled>✨ Aufleveln!</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== SHOP MODAL ==================== -->
+  <div id="shop-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="shop-modal-title">
+    <div class="modal-card shop-modal-card">
+      <div class="shop-modal-head">
+        <div>
+          <span class="roll-tag">🛒 Händler</span>
+          <h2 id="shop-modal-title">Wandernder Händler</h2>
+        </div>
+        <div class="shop-head-right">
+          <span class="shop-gold-pill">🪙 <strong id="shop-player-gold">0</strong></span>
+          <button id="shop-close-btn" type="button" class="modal-close-x" aria-label="Schließen">✕</button>
+        </div>
+      </div>
+
+      <p id="shop-greeting" class="shop-greeting hidden"></p>
+
+      <div id="shop-categories" class="shop-categories" role="tablist" aria-label="Shop-Kategorien">
+        <button type="button" class="shop-cat-pill active" data-cat="alle">Alle</button>
+        <button type="button" class="shop-cat-pill" data-cat="trank">🧪 Tränke</button>
+        <button type="button" class="shop-cat-pill" data-cat="waffe">⚔️ Waffen</button>
+        <button type="button" class="shop-cat-pill" data-cat="ruestung">🛡️ Rüstung</button>
+        <button type="button" class="shop-cat-pill" data-cat="ausruestung">🎒 Ausrüstung</button>
+        <button type="button" class="shop-cat-pill" data-cat="magie">🔮 Magie</button>
+      </div>
+
+      <div id="shop-error" class="inline-error hidden" role="alert"></div>
+      <div id="shop-items-list" class="shop-items-list"></div>
+    </div>
+  </div>
+
+  <!-- ==================== CHARACTER EDITOR MODAL ==================== -->
+  <div id="edit-char-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="edit-char-title">
+    <div class="modal-card edit-char-modal-card">
+      <div class="shop-modal-head">
+        <div>
+          <span class="roll-tag">✏️ Charakter-Editor</span>
+          <h2 id="edit-char-title">Held anpassen</h2>
+        </div>
+        <button id="edit-char-close-btn" type="button" class="modal-close-x" aria-label="Schließen">✕</button>
+      </div>
+
+      <div class="edit-field">
+        <label for="edit-char-name" class="field-label">Heldenname</label>
+        <input id="edit-char-name" type="text" maxlength="28" class="edit-text-input" />
+      </div>
+
+      <div class="edit-field">
+        <span class="field-label">Würfel · <span id="die-colour-label"></span></span>
+        <div class="dice-choices" id="dice-colours" role="radiogroup" aria-label="Würfelfarbe"></div>
+        <div class="dice-choices cuts" role="radiogroup" aria-label="Würfelmuster">
+          <label><input type="radio" name="cut" value="classic">Klassisch</label>
+          <label><input type="radio" name="cut" value="crystal">Kristall</label>
+          <label><input type="radio" name="cut" value="stars">Sterne</label>
+        </div>
+      </div>
+
+      <div class="edit-field">
+        <span class="field-label">Avatar-Icon</span>
+        <div id="edit-icon-grid" class="edit-icon-grid" role="radiogroup" aria-label="Avatar-Icon"></div>
+      </div>
+
+      <div class="edit-field">
+        <span class="field-label">Volk (8 Rassen)</span>
+        <p class="edit-hint">Volksboni auf Attribute, HP &amp; RK werden automatisch neu berechnet – Stufe, XP &amp; Gold bleiben erhalten!</p>
+        <div id="edit-race-grid" class="edit-race-grid" role="radiogroup" aria-label="Volk ändern"></div>
+      </div>
+
+      <div id="edit-char-error" class="inline-error hidden" role="alert"></div>
+
+      <div class="confirm-actions">
+        <button id="edit-char-cancel-btn" type="button" class="btn-secondary">Abbrechen</button>
+        <button id="edit-char-save-btn" type="button" class="btn-primary">💾 Speichern</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== DIABLO ITEM INSPECTOR MODAL ==================== -->
+  <div id="item-inspector-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="inspector-item-name">
+    <div id="inspector-modal-card" class="modal-card inspector-modal-card rarity-common">
+      <div class="inspector-head">
+        <div class="inspector-title-row">
+          <span id="inspector-item-icon" class="inspector-icon">⚔️</span>
+          <div class="inspector-title-text">
+            <h2 id="inspector-item-name">Gegenstand</h2>
+            <div class="inspector-meta-pills">
+              <span id="inspector-rarity-badge" class="rarity-badge">Gewöhnlich</span>
+              <span id="inspector-category-badge" class="category-badge">Ausrüstung</span>
+              <span id="inspector-equipped-tag" class="equipped-tag hidden">✓ Ausgerüstet</span>
+            </div>
+          </div>
+        </div>
+        <button id="inspector-close-btn" type="button" class="modal-close-x" aria-label="Schließen">✕</button>
+      </div>
+
+      <img hidden class="game-art" id="loot-picture" alt="">
+      <p id="inspector-item-desc" class="inspector-desc"></p>
+
+      <!-- Stats Block -->
+      <div id="inspector-stats-block" class="inspector-stats-block hidden"></div>
+
+      <!-- Diablo Stat Comparison Block -->
+      <div id="inspector-compare-block" class="inspector-compare-block hidden">
+        <div class="compare-header">
+          <span>⚖️ Vergleich mit aktuell ausgerüstet:</span>
+          <strong id="inspector-compare-target"></strong>
+        </div>
+        <div id="inspector-compare-deltas" class="compare-deltas"></div>
+      </div>
+
+      <!-- Value Row -->
+      <div id="inspector-value-row" class="inspector-value-row"></div>
+
+      <div id="inspector-error" class="inline-error hidden" role="alert"></div>
+
+      <!-- Actions -->
+      <div id="inspector-actions" class="inspector-actions"></div>
+    </div>
+  </div>
+
+  <!-- ==================== WHAT'S NEW (CHANGELOG) MODAL ==================== -->
+  <div id="whats-new-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="whats-new-title">
+    <div class="modal-card whats-new-modal-card">
+      <div class="shop-modal-head">
+        <div>
+          <span id="whats-new-version-tag" class="roll-tag">✨ Neuigkeiten</span>
+          <h2 id="whats-new-title">Was ist neu?</h2>
+        </div>
+        <button id="whats-new-close-btn" type="button" class="modal-close-x" aria-label="Schließen">✕</button>
+      </div>
+
+      <div id="whats-new-body" class="whats-new-body"></div>
+
+      <div class="whats-new-footer">
+        <button id="whats-new-ack-btn" type="button" class="btn-primary btn-large">
+          ✨ Verstanden, los geht's!
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== LEAVE CONFIRMATION MODAL ==================== -->
+  <div id="leave-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="leave-modal-title">
+    <div class="modal-card confirm-modal-card">
+      <h2 id="leave-modal-title">🚪 Abenteuer verlassen?</h2>
+      <p>Wenn du später mit demselben Helden weiterspielen möchtest, schließe einfach den Tab. „Verlassen“ entfernt deinen Helden aus dieser Partie.</p>
+      <div class="confirm-actions">
+        <button id="leave-cancel-btn" type="button" class="btn-secondary">Abbrechen</button>
+        <button id="leave-confirm-btn" type="button" class="btn-danger">Verlassen</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/bestiary.js"></script>
+  <script src="/chat.js"></script>
+  <script src="/play.js"></script>
+</body>
+</html>

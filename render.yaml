@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: dnd-5e-couch-rpg
+    runtime: docker
+    plan: starter
+    healthCheckPath: /health
+    disk:
+      name: dnd-data
+      mountPath: /app/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "3000"
+      - key: DND_SAVE_PATH
+        value: /app/data/savegame.json
+      - key: GM_SECRET
+        generateValue: true
+      - key: ROOM_PIN
+        value: "4711"

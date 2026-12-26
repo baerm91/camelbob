@@ -1,0 +1,23 @@
+#bestiary {font:14px/1.45 system-ui;color:#e3e7ed;min-width:0}
+#bestiary input {width:100%;margin-bottom:12px;padding:10px;font:16px system-ui;background:#121924;color:white;border:1px solid #546173;border-radius:8px}
+#bestiary [hidden],.game-art[hidden]{display:none}
+.beast-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:12px}
+.beast {display:flex;align-items:flex-start;gap:12px;padding:12px;border:1px solid #485062;border-radius:14px;background:linear-gradient(120deg,#233143,#171e2b);overflow-wrap:anywhere}
+.beast-art {flex:none;width:clamp(54px,16vw,86px);aspect-ratio:1;border:1px solid #b39255;border-radius:12px;overflow:hidden;display:grid;place-items:center;background:radial-gradient(#415266,#111b29);color:#eac481;font:32px Georgia}
+.beast-art img {width:100%;height:100%;object-fit:cover}
+.beast-body {min-width:0}
+.beast-body small,.beast-body .beast-place {color:#b4c3d6;font-size:12px}
+.beast-body h4 {font:bold 19px/1.2 Georgia;color:#ffe0a2;margin:3px 0}
+.beast-body strong {font-size:13px;font-weight:600}
+.beast-won {color:#83dfbe}
+.beast-body p {margin:6px 0 0}
+.beast-book summary {cursor:pointer;color:#f6d692;font-weight:700}
+.beast-book[open] summary {margin-bottom:12px}
+.game-art {display:block;max-width:100%;max-height:34vh;object-fit:contain;margin:8px auto;border-radius:12px}
+#scene-picture {max-height:24vh}
+.enemy-portrait {float:left;width:60px;height:60px;object-fit:cover;margin:0 12px 8px 0;border-radius:9px}
+.scene-art-backdrop:has(.scene-art-img){height:auto;aspect-ratio:16/9}
+.scene-art-backdrop:has(.scene-art-img)::after{background:linear-gradient(transparent 75%,#0f131e)}
+#chronicle-modal .modal-tabs {flex-wrap:wrap}
+#chronicle-modal .modal-tab {padding:8px 10px}
+@media(max-width:375px){.beast{gap:8px;padding:9px}.beast-body h4{font-size:17px}}

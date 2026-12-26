@@ -1,0 +1,102 @@
+export const APP_VERSION = '3.3.0';
+
+export const CHANGELOG = [
+  {
+    version: '3.3.0',
+    title: 'Online-Edition: Spielen übers Internet',
+    date: 'Heute',
+    highlights: [
+      {
+        icon: '🌐',
+        title: 'Remote-Play per Einladungslink',
+        text: 'Spiele jetzt auch mit Freunden aus der Ferne! Kopiere den Einladungslink direkt vom Bildschirm oder schicke ihn per WhatsApp & Discord.'
+      },
+      {
+        icon: '🔑',
+        title: 'Raum-PIN-Schutz & GM-Schlüssel',
+        text: 'Optionaler Raum-PIN für geschlossene Runden (im QR- & Einladungslink automatisch enthalten) sowie GM-Token-Schutz für /mcp, Spielleiter-Aktionen und Spielstände.'
+      },
+      {
+        icon: '☁️',
+        title: '24/7 Cloud- & Tunnel-Support',
+        text: 'Fertiges Deployment-Kit für Cloudflare Quick Tunnel (start-online.bat), Docker, Railway, Render und Fly.io inklusive Healthcheck.'
+      }
+    ]
+  },
+  {
+    version: '3.2.0',
+    title: 'Diablo-Inventar, Backstory & Neuigkeiten',
+    date: 'v3.2',
+    highlights: [
+      {
+        icon: '⚖️',
+        title: 'Diablo-Item-Inspektor & Vergleich',
+        text: 'Tippe im Rucksack oder beim Händler auf jedes Item, um Seltenheit, Ø Schaden, RK und grün/rote Vergleichspfeile gegen deine ausgerüstete Waffe oder Rüstung zu sehen.'
+      },
+      {
+        icon: '🎒',
+        title: 'Rucksack-Limit, Ausrüsten, Verkaufen & Ablegen',
+        text: '3 Ausrüstungs-Slots (Waffe, Rüstung, Talisman), Traglast (12 + STR-Bonus), Gegenstände ablegen oder beim Händler für 50 % Gold verkaufen.'
+      },
+      {
+        icon: '📜',
+        title: 'Hintergrundgeschichte ganz oben',
+        text: 'Direkt oben im Held-Tab (und über den Button „📜 Geschichte“) sichtbar und jederzeit editierbar.'
+      },
+      {
+        icon: '✨',
+        title: 'Update-Benachrichtigung',
+        text: 'Ab sofort siehst du beim Einloggen automatisch einmalig, was neu dazugekommen ist!'
+      }
+    ]
+  },
+  {
+    version: '3.0.0',
+    title: 'Händler, Sounds & Abenteuer-Chronik',
+    date: 'v3.0',
+    highlights: [
+      {
+        icon: '🛒',
+        title: 'Händler- & Shop-Modus',
+        text: 'Gib dein Gold direkt am Handy für Heiltränke, Meisterwerk-Waffen (+1), Rüstungen & magische Items aus.'
+      },
+      {
+        icon: '🧪',
+        title: 'Anklickbare Tränke, Waffen & Zauber',
+        text: 'Heiltränke & Gegengift direkt trinken; Waffen & Zauber füllen mit einem Tipp deine Aktion vor.'
+      },
+      {
+        icon: '✏️',
+        title: 'Charakter-Editor',
+        text: 'Name, Volk (8 Rassen), Avatar-Icon und Backstory jederzeit änderbar.'
+      },
+      {
+        icon: '🎵',
+        title: 'Soundeffekte, Atmosphäre & Szenenbilder',
+        text: 'Würfelklappern, Fanfaren, Ambient-Sounds & animierte Kulissen auf dem großen Bildschirm + Spielstände & Chronik.'
+      }
+    ]
+  },
+  {
+    version: '2.0.0',
+    title: 'D&D 5e Kompakt, Rückfragen & Level-Up',
+    date: 'v2.0',
+    highlights: [
+      {
+        icon: '❓',
+        title: 'Erst nachfragen, dann handeln',
+        text: 'Stelle dem Spielleiter jederzeit Rückfragen, ohne deine Aktion zu verbrauchen – plus dynamische Handlungsoptionen pro Szene.'
+      },
+      {
+        icon: '⭐',
+        title: 'XP & Aufleveln',
+        text: 'Sammle Gruppen- und Kreativitäts-Bonus-XP und steige direkt am Handy im Level auf (mit dauerhaftem Savegame!).'
+      },
+      {
+        icon: '🎲',
+        title: '6 echte 5e-Attribute, 8 Völker & Schadenswürfel',
+        text: 'STR/GES/KON/INT/WEI/CHA, 16 Fertigkeiten, RK, Zauberplätze & W4–W12.'
+      }
+    ]
+  }
+];

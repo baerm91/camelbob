@@ -1,0 +1,39 @@
+[data-color="gold"]{--gem:#424768;--shade:#101629;--rim:#ffda8b}
+[data-color="ruby"]{--gem:#cb3c55;--shade:#490a25;--rim:#ffd4af}
+[data-color="jade"]{--gem:#199c80;--shade:#06362d;--rim:#abffe1}
+[data-color="ice"]{--gem:#308bce;--shade:#102950;--rim:#b9eeff}
+[data-color="amethyst"]{--gem:#995ada;--shade:#30164b;--rim:#eed5ff}
+[data-color="ember"]{--gem:#d87327;--shade:#63280a;--rim:#ffefaf}
+.die-face {
+  display:grid;place-items:center;position:relative;
+  aspect-ratio:1;isolation:isolate;
+  clip-path:polygon(50% 1%,94% 25%,94% 75%,50% 99%,6% 75%,6% 25%);
+  background:var(--rim);color:white;font:bold 1em Georgia;
+}
+.die-face::before,.die-face::after {
+  content:"";position:absolute;inset:2.5%;clip-path:inherit;z-index:-1;
+  background:linear-gradient(145deg,var(--gem) 10%,var(--shade) 90%);
+}
+.die-face::after {
+  inset:10%;background:var(--rim);opacity:.45;
+}
+.die-face[data-cut="crystal"]::after {
+  inset:2%;background:conic-gradient(from 30deg,#fff3,transparent 60deg,#0004 60deg,transparent 120deg,#fff2 120deg,transparent 180deg,#0004 180deg,transparent 240deg,#fff5 240deg,transparent 300deg,#fff1 300deg,#fff3);
+  opacity:1;
+}
+.die-face[data-cut="stars"]::after {
+  inset:3%;opacity:.8;background:radial-gradient(circle,#fff 0 1px,transparent 1.6px) 0 0/23% 29%,radial-gradient(circle,var(--rim) 0 1px,transparent 1.8px) 4px 8px/37% 41%;
+}
+.die-face[data-cut="classic"]::after{background:linear-gradient(140deg,var(--shade),var(--gem));opacity:.8}
+.die-face span {text-shadow:0 1px 5px #000;color:white;line-height:1}
+#d20-die.die-face{display:grid;place-items:center;background:var(--rim);box-shadow:none;border:0}
+#d20-die.die-face::after{border:0}
+#d20-die.die-face .d20-svg{display:none}
+#d20-die.die-face span {position:relative;inset:auto;transform:none;color:white}
+.dice-choices {display:grid;grid-template-columns:repeat(6,1fr);gap:4px;margin:6px 0}
+.dice-choices label {position:relative;display:grid;place-items:center;border-radius:8px;cursor:pointer;min-height:44px;background:#131a2a;border:1px solid #485067;color:#ebedfc}
+.dice-choices label:has(:checked){background:#3d3221;border-color:#ffd479;box-shadow:0 0 0 1px #ffd479;color:#ffdc93}
+.dice-choices label:focus-within {outline:2px solid white;outline-offset:2px}
+.dice-choices input{position:absolute;opacity:0;width:1px;height:1px}
+.dice-choices .die-face {width:100%;max-width:48px;font-size:15px}
+.dice-choices.cuts {grid-template-columns:repeat(3,1fr);font-size:13px}
