@@ -9,3 +9,4 @@ test
 Dockerfile
 fly.toml
 render.yaml
+models/
