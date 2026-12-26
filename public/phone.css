@@ -26,3 +26,7 @@
   .play-header .hdr-actions {gap:3px}
   .hdr-meta .hdr-sep {display:none}
 }
+
+#phone-settings label[for="voice-choice"] {justify-content:space-between;flex-wrap:wrap}
+#voice-choice {border:1px solid var(--border-gold);border-radius:8px;color:var(--gold-bright);background:var(--bg-surface);padding:8px;font:inherit;max-width:100%}
+#phone-settings #voice-info {margin:6px 0 8px;overflow-wrap:normal}

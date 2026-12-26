@@ -256,6 +256,14 @@
             <button type="button" id="phone-options" aria-expanded="false" aria-controls="phone-settings">⚙ Handy</button>
           </div>
           <section id="phone-settings" hidden aria-label="Handy-Einstellungen">
+            <label for="voice-choice">Erzählstimme
+              <select id="voice-choice">
+                <option value="device">Gerätestimme</option>
+                <option value="0">Tiny · Erzählerin</option>
+                <option value="1">Tiny · Erzähler</option>
+              </select>
+            </label>
+            <p id="voice-info" role="status">Tiny Voca DE lädt einmalig ca. 50 MB von GitHub und jsDelivr. Die Sprache entsteht auf dem Gerät.</p>
             <label><input type="checkbox" id="auto-read"> Neue Szenen vorlesen</label>
             <label><input type="checkbox" id="ambience"> Hintergrundgeräusche</label>
             <label><input type="checkbox" id="phone-alerts"> Hinweise im Spiel</label>
@@ -844,6 +852,7 @@
   <script src="/bestiary.js"></script>
   <script src="/chat.js"></script>
   <script src="/soundEngine.js"></script>
+  <script src="/tiny-voice.js"></script>
   <script src="/phone.js"></script>
   <script src="/play.js"></script>
 </body>

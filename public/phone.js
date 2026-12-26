@@ -5,6 +5,19 @@ window.createPhonePlay = function(socket, toast, showTurn) {
   const sound = new window.SoundEngine();
   const speech = window.speechSynthesis;
   const read = el('read-scene');
+  const voice = el('voice-choice');
+  const info = el('voice-info');
+  const tiny = window.createTinyVoice();
+  const nativeVoice = speech && window.SpeechSynthesisUtterance;
+  const originalReadLabel = read.textContent;
+  voice.value = localStorage.getItem(name('voice')) || 'device';
+  let utteranceId = 0;
+  voice.onchange = () => {
+    stop();
+    localStorage.setItem(name('voice'),voice.value);
+    read.disabled = !state?.narrationId || (voice.value === 'device' && !nativeVoice);
+    speak({description:'Die Wache am Nordtor hebt ihre Laterne.',mood:'tavern'},read);
+  };
   const push = el('phone-push');
   const hint = el('push-info');
   const older = el('older');
@@ -24,6 +37,7 @@ window.createPhonePlay = function(socket, toast, showTurn) {
   }
   sound.setAmbientEnabled(el('ambience').checked);
   document.addEventListener('pointerdown',() => {
+    if (voice.value !== 'device' && el('auto-read').checked) tiny.unlock().catch(()=>{});
     if (el('ambience').checked && !sound.unlocked) sound.unlock();
   });
   document.addEventListener('visibilitychange',() => {
@@ -35,23 +49,45 @@ window.createPhonePlay = function(socket, toast, showTurn) {
       sound.setAmbientEnabled(el('ambience').checked);
     }
   });
-  if (!speech || !window.SpeechSynthesisUtterance) {
-    read.disabled = el('auto-read').disabled = true;
-    read.textContent = 'Keine Stimme';
-  }
+  if (!nativeVoice) voice.options[0].disabled = true;
   function stop() {
     if (!speaking) return;
-    speaking.textContent = '▶ Vorlesen';
+    speaking.textContent = originalReadLabel;
+    if (speaking === read) read.disabled = !state?.narrationId || (voice.value === 'device' && !nativeVoice);
+    if (info.textContent.startsWith('Tiny Voca DE wird')) info.textContent = 'Tiny Voca DE · Wiedergabe gestoppt';
     speaking = null;
-    speech.cancel();
+    utteranceId++;
+    tiny.stop();
+    speech?.cancel();
     sound.setDucked(false);
   }
-  function speak(entry,button) {
-    if (!speech || !window.SpeechSynthesisUtterance || document.hidden || !entry) return;
+  function speak(entry,button,forceDevice = false) {
+    if (document.hidden || !entry) return;
     const toggle = speaking === button;
     stop();
     if (toggle) return;
     const text = [entry.title, entry.prologue, entry.description].filter(Boolean).join('. ');
+    const id = ++utteranceId;
+    if (voice.value !== 'device' && !forceDevice) {
+      speaking = button;
+      button.disabled = false;
+      button.textContent = '■ Stopp';
+      sound.setDucked(true);
+      info.textContent = 'Tiny Voca DE wird vorbereitet … Beim ersten Mal werden rund 50 MB geladen.';
+      tiny.play(text,Number(voice.value),entry.mood,() => {
+        if (id === utteranceId) info.textContent = 'Tiny Voca DE · Stimme auf diesem Gerät geladen';
+      }).then(() => { if (id === utteranceId) stop(); }).catch(() => {
+        if (id !== utteranceId) return;
+        stop();
+        info.textContent = nativeVoice ? 'Tiny Voca nicht verfügbar. Die Gerätestimme übernimmt.' :
+          'Tiny Voca nicht verfügbar. Bitte Verbindung und Browser prüfen.';
+        toast({title:'Vorlesen',message:info.textContent});
+        if (nativeVoice) speak(entry,button,true);
+      });
+      return;
+    }
+    if (!nativeVoice) return;
+    if (!forceDevice) info.textContent = 'Gerätestimme · Tiny Voca DE benötigt einmalig ca. 50 MB von GitHub und jsDelivr.';
     const chunks = text.match(/[\s\S]{1,160}(?:[.!?]\s+|\s+|$)|[\s\S]{1,160}/g) || [];
     speaking = button;
     button.textContent = '■ Stopp';
@@ -99,7 +135,7 @@ window.createPhonePlay = function(socket, toast, showTurn) {
     const p = document.createElement('p');
     p.textContent = [entry.prologue,entry.description].filter(Boolean).join('\n\n');
     details.append(summary,p);
-    if (speech) {
+    if (nativeVoice || voice.value !== 'device') {
       const play = document.createElement('button');
       play.textContent = '▶ Vorlesen';
       play.onclick = () => speak(entry,play);
@@ -212,7 +248,7 @@ window.createPhonePlay = function(socket, toast, showTurn) {
       loading = older.disabled = older.hidden = false;
       el('story-pages').replaceChildren();
       el('history-toggle').disabled = !game.previousScenes;
-      if (speech) read.disabled = !game.narrationId;
+      read.disabled = !game.narrationId || (!nativeVoice && voice.value === 'device');
       if (!game.previousScenes) panel('history-toggle','story-log',false);
       if (!history.hidden) load();
       if (same && game.scene.speak !== false && el('auto-read').checked) speakScene();

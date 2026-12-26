@@ -67,6 +67,9 @@ test('Raum-QR enthält die PIN nur nach Anmeldung und keinen persönlichen Schl�
       assert.equal(personal.status,204);
       const personalCookie=personal.headers.get('set-cookie').split(';')[0];
       assert.equal((await fetch(base+'/play',{headers:{cookie:personalCookie}})).status,200);
+      const home=await (await fetch(base+'/',{headers:{cookie:personalCookie}})).text();
+      assert.ok(home.includes('id="voice-choice"') && home.includes('id="play-screen"'));
+      assert.ok(!(await (await fetch(base+'/screen',{headers:{cookie:personalCookie}})).text()).includes('id="play-screen"'));
       assert.equal((await fetch(base+'/api/gm/state',{headers:{cookie:personalCookie}})).status,401);
       const screen=await fetch(base+'/screen?pin=4321');
       const cookie=screen.headers.get('set-cookie').split(';')[0];
