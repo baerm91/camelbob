@@ -1,4 +1,7 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { get as blobGet, put as blobPut, del as blobDel } from '@vercel/blob';
 import {
   ADVANTAGES,
   CAMPAIGN_STATUSES,
@@ -371,8 +374,164 @@ function cleanProvider(value) {
   return String(value || '').trim().slice(0, 40) || null;
 }
 
-export function installPlayerGm(io, engine, cloud) {
+const HERO_ID_RE = /^hero_[a-z0-9]+$/i;
+const B64_RE = /^[A-Za-z0-9+/=_-]+$/;
+
+function vaultPath(playerId) {
+  if (typeof playerId !== 'string' || !HERO_ID_RE.test(playerId)) {
+    throw new Error('Ungültige Helden-ID.');
+  }
+  return `gm-vault/${playerId}.json`;
+}
+
+function createVaultStore(engine, cloud) {
+  if (cloud) {
+    return {
+      async read(playerId) {
+        const key = vaultPath(playerId);
+        try {
+          const res = await blobGet(key, { access: 'private', useCache: false });
+          if (!res?.stream) return null;
+          return await new Response(res.stream).json();
+        } catch (err) {
+          if (/not\s*found|404|BlobNotFoundError/i.test(`${err?.name || ''} ${err?.message || ''}`)) {
+            return null;
+          }
+          throw err;
+        }
+      },
+      async write(playerId, record) {
+        const key = vaultPath(playerId);
+        await blobPut(key, JSON.stringify(record), {
+          access: 'private',
+          contentType: 'application/json',
+          addRandomSuffix: false,
+          allowOverwrite: true
+        });
+      },
+      async remove(playerId) {
+        const key = vaultPath(playerId);
+        try {
+          await blobDel(key);
+        } catch {
+          // ignore if missing
+        }
+      }
+    };
+  }
+  if (engine.enablePersistence && engine.savePath) {
+    const file = path.join(path.dirname(engine.savePath), 'gm-vaults.json');
+    const loadAll = () => {
+      try {
+        if (!fs.existsSync(file)) return {};
+        const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+        return parsed && typeof parsed === 'object' ? parsed : {};
+      } catch {
+        return {};
+      }
+    };
+    const saveAll = (map) => {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      const tmp = `${file}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(map), 'utf8');
+      fs.renameSync(tmp, file);
+    };
+    return {
+      async read(playerId) {
+        vaultPath(playerId);
+        const all = loadAll();
+        return Object.hasOwn(all, playerId) ? all[playerId] : null;
+      },
+      async write(playerId, record) {
+        vaultPath(playerId);
+        const all = loadAll();
+        all[playerId] = record;
+        saveAll(all);
+      },
+      async remove(playerId) {
+        vaultPath(playerId);
+        const all = loadAll();
+        if (Object.hasOwn(all, playerId)) {
+          delete all[playerId];
+          saveAll(all);
+        }
+      }
+    };
+  }
+  const mem = new Map();
+  return {
+    async read(playerId) {
+      vaultPath(playerId);
+      return mem.has(playerId) ? structuredClone(mem.get(playerId)) : null;
+    },
+    async write(playerId, record) {
+      vaultPath(playerId);
+      mem.set(playerId, structuredClone(record));
+    },
+    async remove(playerId) {
+      vaultPath(playerId);
+      mem.delete(playerId);
+    }
+  };
+}
+
+function serverVaultKey() {
+  const seed = process.env.GM_SECRET || process.env.OAUTH_SIGNING_KEY || 'local-camelbob-vault';
+  return crypto.createHash('sha256').update(`camelbob-server-vault:${seed}`).digest();
+}
+
+function sanitizePlainData(raw) {
+  if (!raw || typeof raw !== 'object') throw new Error('Ungültige Tresor-Daten.');
+  const data = {
+    provider: String(raw.provider || 'openai').trim().slice(0, 40),
+    model: String(raw.model || '').trim().slice(0, 120),
+    baseUrl: String(raw.baseUrl || '').trim().slice(0, 300),
+    apiKey: String(raw.apiKey || '').trim().slice(0, 512),
+    autoRun: raw.autoRun !== false
+  };
+  if (JSON.stringify(data).length > 8192) throw new Error('Tresor-Daten sind zu groß.');
+  return data;
+}
+
+function encryptServerVault(playerId, data) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', serverVaultKey(), iv);
+  cipher.setAAD(Buffer.from(playerId, 'utf8'));
+  const ct = Buffer.concat([cipher.update(JSON.stringify(data), 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return {
+    v: 1,
+    mode: 'server',
+    iv: iv.toString('base64'),
+    tag: tag.toString('base64'),
+    ct: ct.toString('base64'),
+    updatedAt: Date.now()
+  };
+}
+
+function decryptServerVault(playerId, record) {
+  const iv = Buffer.from(String(record.iv || ''), 'base64');
+  const tag = Buffer.from(String(record.tag || ''), 'base64');
+  const ct = Buffer.from(String(record.ct || ''), 'base64');
+  const decipher = crypto.createDecipheriv('aes-256-gcm', serverVaultKey(), iv);
+  decipher.setAAD(Buffer.from(playerId, 'utf8'));
+  decipher.setAuthTag(tag);
+  const plain = Buffer.concat([decipher.update(ct), decipher.final()]).toString('utf8');
+  return sanitizePlainData(JSON.parse(plain));
+}
+
+function validateE2eeRecord(payload) {
+  const iv = typeof payload?.iv === 'string' ? payload.iv.trim() : '';
+  const ct = typeof payload?.ct === 'string' ? payload.ct.trim() : '';
+  if (!iv || !ct || iv.length > 64 || ct.length > 8192 || !B64_RE.test(iv) || !B64_RE.test(ct)) {
+    throw new Error('Ungültige verschlüsselte Tresor-Daten.');
+  }
+  return { v: 1, mode: 'e2ee', iv, ct, updatedAt: Date.now() };
+}
+
+export function installPlayerGm(io, engine, cloud, customVaultStore) {
   const mutate = (fn) => (cloud ? engine.change(fn) : Promise.resolve(fn(engine)));
+  const vault = customVaultStore || createVaultStore(engine, cloud);
 
   engine.on('question_asked', () => {
     const host = getHost(engine);
@@ -423,6 +582,7 @@ export function installPlayerGm(io, engine, cloud) {
           }
           const previousHostId = current && current.playerId !== playerId ? current.playerId : null;
           const newLease = crypto.randomUUID();
+          const replacedSameHero = Boolean(current && current.playerId === playerId && current.leaseId !== newLease);
           setHost(game, {
             playerId,
             name: player.name,
@@ -438,15 +598,18 @@ export function installPlayerGm(io, engine, cloud) {
             prompt: PLAYER_GM_PROMPT,
             tools: PLAYER_GM_TOOLS,
             hasPendingQuestions: game.questions.some((q) => q.answer === null),
-            _revokedPlayerId: previousHostId
+            _revokedPlayerId: previousHostId,
+            _replacedSameHero: replacedSameHero
           };
         });
         if (result?.ok) {
           socket.data.gmLeaseId = result.leaseId;
           if (result._revokedPlayerId) {
-            io.to(`player:${result._revokedPlayerId}`).emit('gm:revoked', { by: result.host.name });
+            io.to(`player:${result._revokedPlayerId}`).emit('gm:revoked', { by: result.host.name, sameHero: false });
+          } else if (result._replacedSameHero) {
+            socket.to(`player:${playerId}`).emit('gm:revoked', { by: result.host.name, sameHero: true });
           }
-          const { _revokedPlayerId, ...reply } = result;
+          const { _revokedPlayerId, _replacedSameHero, ...reply } = result;
           return done(reply);
         }
         return done(result);
@@ -576,6 +739,80 @@ export function installPlayerGm(io, engine, cloud) {
       } catch (err) {
         console.error('GM load_slot', err.name, err.message);
         return done({ ok: false, error: 'Spielstand konnte nicht geladen werden.' });
+      }
+    });
+
+    async function ensurePlayer(ack) {
+      const playerId = socket.data.playerId;
+      if (!playerId || !HERO_ID_RE.test(playerId)) {
+        ack({ ok: false, error: 'Bitte zuerst mit einem Helden beitreten.' });
+        return null;
+      }
+      if (cloud && !engine.players.has(playerId)) {
+        await engine.refresh();
+      }
+      if (!engine.players.has(playerId)) {
+        ack({ ok: false, error: 'Held wurde in dieser Sitzung nicht gefunden.' });
+        return null;
+      }
+      return playerId;
+    }
+
+    socket.on('gm:vault_load', async (_payload = {}, ack) => {
+      const done = typeof ack === 'function' ? ack : () => {};
+      try {
+        const playerId = await ensurePlayer(done);
+        if (!playerId) return;
+        const record = await vault.read(playerId);
+        if (!record) return done({ ok: true, vault: null });
+        if (record.mode === 'e2ee') {
+          return done({
+            ok: true,
+            vault: { mode: 'e2ee', iv: record.iv, ct: record.ct, updatedAt: record.updatedAt }
+          });
+        }
+        if (record.mode === 'server') {
+          const data = decryptServerVault(playerId, record);
+          return done({ ok: true, vault: { mode: 'plain', data, updatedAt: record.updatedAt } });
+        }
+        return done({ ok: true, vault: null });
+      } catch (err) {
+        console.error('GM vault_load', err.name, err.message);
+        return done({ ok: false, error: 'Gespeicherter Spielleiter-Zugang konnte nicht geladen werden.' });
+      }
+    });
+
+    socket.on('gm:vault_save', async (payload = {}, ack) => {
+      const done = typeof ack === 'function' ? ack : () => {};
+      try {
+        const playerId = await ensurePlayer(done);
+        if (!playerId) return;
+        let record;
+        if (payload?.mode === 'e2ee') {
+          record = validateE2eeRecord(payload);
+        } else if (payload?.mode === 'plain') {
+          record = encryptServerVault(playerId, sanitizePlainData(payload.data));
+        } else {
+          return done({ ok: false, error: 'Ungültiges Tresor-Format.' });
+        }
+        await vault.write(playerId, record);
+        return done({ ok: true, mode: record.mode, updatedAt: record.updatedAt });
+      } catch (err) {
+        console.error('GM vault_save', err.name, err.message);
+        return done({ ok: false, error: err.message || 'Spielleiter-Zugang konnte nicht gespeichert werden.' });
+      }
+    });
+
+    socket.on('gm:vault_delete', async (_payload = {}, ack) => {
+      const done = typeof ack === 'function' ? ack : () => {};
+      try {
+        const playerId = await ensurePlayer(done);
+        if (!playerId) return;
+        await vault.remove(playerId);
+        return done({ ok: true });
+      } catch (err) {
+        console.error('GM vault_delete', err.name, err.message);
+        return done({ ok: false, error: 'Spielleiter-Zugang konnte nicht gelöscht werden.' });
       }
     });
   };

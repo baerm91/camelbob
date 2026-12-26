@@ -350,3 +350,112 @@ test('REST /api/gm/state still requires GM_SECRET when set', () => {
   });
   assert.equal(result.status, 0, result.stderr);
 });
+
+test('Hero GM vault syncs across devices (E2EE and server-encrypted), isolates players and supports same-hero handoff', async (t) => {
+  const engine = new GameEngine({ enablePersistence: false });
+  const rawVaults = new Map();
+  const vaultSpy = {
+    async read(id) {
+      return rawVaults.has(id) ? structuredClone(rawVaults.get(id)) : null;
+    },
+    async write(id, rec) {
+      rawVaults.set(id, structuredClone(rec));
+    },
+    async remove(id) {
+      rawVaults.delete(id);
+    }
+  };
+
+  const httpServer = http.createServer();
+  const io = new SocketIOServer(httpServer);
+  const bindPlayerGm = installPlayerGm(io, engine, false, vaultSpy);
+  io.on('connection', (socket) => {
+    socket.on('test:attach', (id, ack) => {
+      socket.data.playerId = id;
+      socket.join(`player:${id}`);
+      ack({ ok: true });
+    });
+    bindPlayerGm(socket);
+  });
+
+  await new Promise((resolve) => httpServer.listen(0, '127.0.0.1', resolve));
+  const url = `http://127.0.0.1:${httpServer.address().port}`;
+  const sockets = [];
+  const open = async (id) => {
+    const s = createClient(url, { transports: ['websocket'] });
+    sockets.push(s);
+    await new Promise((resolve, reject) => {
+      s.once('connect', resolve);
+      s.once('connect_error', reject);
+    });
+    assert.equal((await s.emitWithAck('test:attach', id)).ok, true);
+    return s;
+  };
+  t.after(async () => {
+    for (const s of sockets) s.disconnect();
+    io.close();
+    await new Promise((resolve) => httpServer.close(resolve));
+  });
+
+  const lina = engine.joinOrReconnectPlayer({ name: 'Lina', classId: 'barbar' });
+  const tara = engine.joinOrReconnectPlayer({ name: 'Tara', classId: 'magier' });
+
+  const pc = await open(lina.id);
+  const phone = await open(lina.id);
+  const other = await open(tara.id);
+
+  // 1. E2EE vault save on PC -> load on Phone, isolated from Tara and game state
+  const e2eeSave = await pc.emitWithAck('gm:vault_save', { mode: 'e2ee', iv: 'AAAAAAAAAAAA', ct: 'Y2lwaGVydGV4dA==' });
+  assert.equal(e2eeSave.ok, true);
+  assert.equal(e2eeSave.mode, 'e2ee');
+  const loadedE2ee = await phone.emitWithAck('gm:vault_load', {});
+  assert.equal(loadedE2ee.ok, true);
+  assert.equal(loadedE2ee.vault.mode, 'e2ee');
+  assert.equal(loadedE2ee.vault.iv, 'AAAAAAAAAAAA');
+  assert.equal(loadedE2ee.vault.ct, 'Y2lwaGVydGV4dA==');
+  assert.equal((await other.emitWithAck('gm:vault_load', {})).vault, null);
+
+  // 2. Server-encrypted vault stores ciphertext (no plaintext key) and decrypts only for Lina
+  const secretKey = 'sk-secret-test-key-12345';
+  const plainSave = await pc.emitWithAck('gm:vault_save', {
+    mode: 'plain',
+    data: { provider: 'gemini', model: 'gemini-2.5-flash', baseUrl: '', apiKey: secretKey, autoRun: true }
+  });
+  assert.equal(plainSave.ok, true);
+  assert.equal(plainSave.mode, 'server');
+  assert.doesNotMatch(JSON.stringify(rawVaults.get(lina.id)), new RegExp(secretKey));
+  assert.doesNotMatch(JSON.stringify(engine.getPublicState()), new RegExp(secretKey));
+  assert.doesNotMatch(JSON.stringify(engine.getPlayerState(lina.id)), new RegExp(secretKey));
+  assert.doesNotMatch(JSON.stringify(engine.getFullStateForGM()), new RegExp(secretKey));
+
+  const loadedPlain = await phone.emitWithAck('gm:vault_load', {});
+  assert.equal(loadedPlain.ok, true);
+  assert.equal(loadedPlain.vault.mode, 'plain');
+  assert.equal(loadedPlain.vault.data.apiKey, secretKey);
+  assert.equal(loadedPlain.vault.data.provider, 'gemini');
+  assert.equal(loadedPlain.vault.data.model, 'gemini-2.5-flash');
+  assert.equal((await other.emitWithAck('gm:vault_load', {})).vault, null);
+
+  // 3. Same-hero device handoff (PC -> Phone) revokes PC lease, keeps Tara blocked
+  const claimPc = await pc.emitWithAck('gm:claim', { provider: 'gemini' });
+  assert.equal(claimPc.ok, true);
+  let pcRevoked = null;
+  let phoneRevoked = null;
+  pc.once('gm:revoked', (msg) => { pcRevoked = msg; });
+  phone.once('gm:revoked', (msg) => { phoneRevoked = msg; });
+
+  const claimPhone = await phone.emitWithAck('gm:claim', { provider: 'gemini' });
+  assert.equal(claimPhone.ok, true);
+  assert.notEqual(claimPhone.leaseId, claimPc.leaseId);
+  await new Promise((r) => setTimeout(r, 80));
+  assert.deepEqual(pcRevoked, { by: 'Lina', sameHero: true });
+  assert.equal(phoneRevoked, null);
+
+  assert.equal((await pc.emitWithAck('gm:state', { leaseId: claimPc.leaseId })).code, 'NOT_HOST');
+  assert.equal((await phone.emitWithAck('gm:state', { leaseId: claimPhone.leaseId })).ok, true);
+  assert.equal((await other.emitWithAck('gm:claim', { provider: 'openai', force: true })).code, 'HOST_ACTIVE');
+
+  // 4. Vault deletion wipes saved credentials
+  assert.equal((await phone.emitWithAck('gm:vault_delete', {})).ok, true);
+  assert.equal((await pc.emitWithAck('gm:vault_load', {})).vault, null);
+});

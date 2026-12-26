@@ -101,6 +101,144 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
   let prevPendingRollIds = new Set();
   let resumeAttempted = false;
   let claiming = false;
+  let vaultLoadedFor = null;
+  let vaultLoading = false;
+  let vaultTimer = null;
+
+  function getHeroKey(playerId) {
+    if (!playerId) return '';
+    return (localStorage.getItem('dnd_key_' + playerId) || '').trim();
+  }
+
+  function canE2ee(playerId) {
+    return Boolean(window.crypto?.subtle && playerId && getHeroKey(playerId));
+  }
+
+  function b64FromBytes(bytes) {
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin);
+  }
+
+  function bytesFromB64(b64) {
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  async function deriveE2eeKey(playerId, heroKey) {
+    const raw = new TextEncoder().encode(`camelbob-gm-vault:${playerId}:${heroKey}`);
+    const digest = await crypto.subtle.digest('SHA-256', raw);
+    return crypto.subtle.importKey('raw', digest, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+  }
+
+  async function encryptForHero(playerId, data) {
+    const key = await deriveE2eeKey(playerId, getHeroKey(playerId));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const plain = new TextEncoder().encode(JSON.stringify(data));
+    const buf = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plain));
+    return { mode: 'e2ee', iv: b64FromBytes(iv), ct: b64FromBytes(buf) };
+  }
+
+  async function decryptForHero(playerId, ivB64, ctB64) {
+    const key = await deriveE2eeKey(playerId, getHeroKey(playerId));
+    const plainBuf = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: bytesFromB64(ivB64) },
+      key,
+      bytesFromB64(ctB64)
+    );
+    return JSON.parse(new TextDecoder().decode(plainBuf));
+  }
+
+  async function syncVaultToHero(silent = true) {
+    const playerId = gameState?.player?.id;
+    if (!rememberKeyEl.checked || !socket.connected || !playerId) return;
+    const providerId = providerEl.value;
+    const apiKey = apiKeyEl.value.trim();
+    if (!apiKey && providerId !== 'custom') return;
+    const data = {
+      provider: providerId,
+      model: modelEl.value.trim(),
+      baseUrl: baseUrlEl.value.trim(),
+      apiKey,
+      autoRun: autoRunEl.checked
+    };
+    try {
+      const payload = canE2ee(playerId)
+        ? await encryptForHero(playerId, data)
+        : { mode: 'plain', data };
+      const reply = await socket.timeout(12000).emitWithAck('gm:vault_save', payload);
+      if (reply?.ok && !silent) {
+        setFeedback('Mit deinem Helden verschlüsselt synchronisiert.');
+      }
+    } catch {
+      if (!silent) setFeedback('Synchronisation mit dem Helden fehlgeschlagen.', true);
+    }
+  }
+
+  function scheduleVaultSync() {
+    clearTimeout(vaultTimer);
+    if (!rememberKeyEl.checked) return;
+    vaultTimer = setTimeout(() => {
+      vaultTimer = null;
+      syncVaultToHero(true);
+    }, 700);
+  }
+
+  async function deleteHeroVault(silent = true) {
+    clearTimeout(vaultTimer);
+    vaultTimer = null;
+    if (!socket.connected || !gameState?.player?.id) return;
+    try {
+      await socket.timeout(10000).emitWithAck('gm:vault_delete', {});
+    } catch {
+      if (!silent) setFeedback('Löschen im Helden-Profil fehlgeschlagen.', true);
+    }
+  }
+
+  async function loadVaultFromHero() {
+    const playerId = gameState?.player?.id;
+    if (!socket.connected || !playerId || vaultLoading || vaultLoadedFor === playerId) return;
+    vaultLoading = true;
+    const startedValue = apiKeyEl.value;
+    const startedConfigKey = getStoredKey();
+    try {
+      const reply = await socket.timeout(12000).emitWithAck('gm:vault_load', {});
+      vaultLoadedFor = playerId;
+      if (!reply?.ok) return;
+      if (!reply.vault) {
+        if (rememberKeyEl.checked && (apiKeyEl.value.trim() || providerEl.value === 'custom')) {
+          syncVaultToHero(true);
+        }
+        return;
+      }
+      let data = null;
+      if (reply.vault.mode === 'e2ee') {
+        if (!canE2ee(playerId)) return;
+        data = await decryptForHero(playerId, reply.vault.iv, reply.vault.ct);
+      } else if (reply.vault.mode === 'plain' && reply.vault.data) {
+        data = reply.vault.data;
+      }
+      if (!data || typeof data !== 'object') return;
+      if (apiKeyEl.value !== startedValue || (startedValue.trim() && startedValue !== startedConfigKey)) return;
+      if (PROVIDERS[data.provider]) providerEl.value = data.provider;
+      baseUrlEl.value = data.baseUrl || '';
+      modelEl.value = data.model || PROVIDERS[providerEl.value].defaultModel || '';
+      autoRunEl.checked = data.autoRun !== false;
+      rememberKeyEl.checked = true;
+      apiKeyEl.value = data.apiKey || '';
+      applyProviderUi(false);
+      persistKey(data.apiKey || '');
+      saveConfig();
+      renderStatus();
+      if (data.apiKey) setFeedback('Spielleiter-Zugang aus deinem Helden-Profil geladen.');
+    } catch {
+      // keep local config intact if vault load or decrypt fails
+    } finally {
+      vaultLoading = false;
+    }
+  }
 
   function loadConfig() {
     try {
@@ -202,7 +340,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
     providerEl.value = PROVIDERS[cfg.provider] ? cfg.provider : 'openai';
     baseUrlEl.value = cfg.baseUrl || '';
     modelEl.value = cfg.model || PROVIDERS[providerEl.value].defaultModel || '';
-    rememberKeyEl.checked = Boolean(cfg.rememberKey);
+    rememberKeyEl.checked = cfg.rememberKey !== false;
     autoRunEl.checked = cfg.autoRun !== false;
     apiKeyEl.value = getStoredKey();
     applyProviderUi(false);
@@ -211,9 +349,11 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
 
   function renderStatus() {
     const host = gameState?.gmHost || null;
-    const isMe = active && (!host || host.playerId === gameState?.player?.id);
-    const otherOnline = !isMe && Boolean(host && host.online);
-    const otherOffline = !isMe && Boolean(host && !host.online);
+    const myId = gameState?.player?.id;
+    const isMe = active && (!host || host.playerId === myId);
+    const sameHeroOtherDevice = !isMe && Boolean(host && host.playerId === myId);
+    const otherOnline = !isMe && !sameHeroOtherDevice && Boolean(host && host.online);
+    const otherOffline = !isMe && !sameHeroOtherDevice && Boolean(host && !host.online);
 
     activeControlsEl.hidden = !isMe;
     savesCardEl.hidden = !isMe;
@@ -228,7 +368,11 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
         tabDotEl.classList.add('hidden');
       } else {
         tabDotEl.classList.remove('hidden');
-        tabDotEl.dataset.state = isMe ? (running ? 'thinking' : 'active') : (host.online ? 'other' : 'offline');
+        tabDotEl.dataset.state = isMe
+          ? (running ? 'thinking' : 'active')
+          : sameHeroOtherDevice
+            ? 'active'
+            : (host.online ? 'other' : 'offline');
       }
     }
 
@@ -253,8 +397,13 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
       } else {
         statusBadgeEl.dataset.state = 'active';
         statusBadgeEl.textContent = 'Aktiv (Du)';
-        statusEl.textContent = `Du leitest die Runde (${pName}). Dein Schlüssel bleibt nur in diesem Browser.`;
+        statusEl.textContent = `Du leitest die Runde (${pName}). Dein Schlüssel wird direkt an den Anbieter gesendet.`;
       }
+    } else if (sameHeroOtherDevice) {
+      statusBadgeEl.dataset.state = 'active';
+      statusBadgeEl.textContent = 'Anderes Gerät';
+      statusEl.textContent = 'Dein Held leitet die Runde aktuell auf einem anderen Gerät (z. B. PC). Du kannst die Leitung direkt hierher holen.';
+      startBtn.textContent = '📱 Leitung auf dieses Gerät holen';
     } else if (otherOnline) {
       statusBadgeEl.dataset.state = 'busy';
       statusBadgeEl.textContent = 'Belegt';
@@ -279,23 +428,39 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
     if (active) loadSaves();
   }
 
-  providerEl.addEventListener('change', () => applyProviderUi(true));
-  baseUrlEl.addEventListener('change', saveConfig);
-  modelEl.addEventListener('change', saveConfig);
-  apiKeyEl.addEventListener('input', () => persistKey(apiKeyEl.value));
+  providerEl.addEventListener('change', () => {
+    applyProviderUi(true);
+    scheduleVaultSync();
+  });
+  baseUrlEl.addEventListener('change', () => {
+    saveConfig();
+    scheduleVaultSync();
+  });
+  modelEl.addEventListener('change', () => {
+    saveConfig();
+    scheduleVaultSync();
+  });
+  apiKeyEl.addEventListener('input', () => {
+    persistKey(apiKeyEl.value);
+    scheduleVaultSync();
+  });
   rememberKeyEl.addEventListener('change', () => {
     saveConfig();
     persistKey(apiKeyEl.value);
+    if (rememberKeyEl.checked) syncVaultToHero(false);
+    else deleteHeroVault(true);
   });
   autoRunEl.addEventListener('change', () => {
     saveConfig();
+    scheduleVaultSync();
     if (autoRunEl.checked && active && !paused) maybeAutoTrigger();
   });
 
-  clearKeyBtn.addEventListener('click', () => {
+  clearKeyBtn.addEventListener('click', async () => {
     apiKeyEl.value = '';
     persistKey('');
-    setFeedback('API-Schlüssel lokal gelöscht.');
+    await deleteHeroVault(true);
+    setFeedback('API-Schlüssel lokal und im Helden-Profil gelöscht.');
   });
 
   fetchModelsBtn.addEventListener('click', async () => {
@@ -407,6 +572,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
     }
     saveConfig();
     persistKey(key);
+    syncVaultToHero(true);
     claiming = true;
     renderStatus();
     try {
@@ -887,13 +1053,16 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
     }
   });
 
-  socket.on('gm:revoked', ({ by } = {}) => {
-    const msg = `${by || 'Ein anderer Spieler'} hat die Spielleitung übernommen.`;
+  socket.on('gm:revoked', ({ by, sameHero } = {}) => {
+    const msg = sameHero
+      ? 'Spielleitung läuft jetzt auf einem anderen deiner Geräte.'
+      : `${by || 'Ein anderer Spieler'} hat die Spielleitung übernommen.`;
     deactivateLocal(msg, false);
-    toast?.({ icon: '🤖', title: 'Spielleitung übergeben', message: msg });
+    toast?.({ icon: '🧙', title: sameHero ? 'Gerät gewechselt' : 'Spielleitung übergeben', message: msg });
   });
 
   socket.on('connect', () => {
+    vaultLoadedFor = null;
     if (sessionStorage.getItem(KEYS.active) === '1' && !active) {
       resumeAttempted = false;
     }
@@ -903,6 +1072,9 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
     gameState = game;
     if (active && game?.gmHost && game.gmHost.playerId !== game.player?.id) {
       deactivateLocal(`${game.gmHost.name} hat die Spielleitung übernommen.`, false);
+    }
+    if (game?.player?.id && socket.connected && vaultLoadedFor !== game.player.id) {
+      loadVaultFromHero();
     }
     if (!resumeAttempted && !active && game?.player?.id && sessionStorage.getItem(KEYS.active) === '1') {
       resumeAttempted = true;
