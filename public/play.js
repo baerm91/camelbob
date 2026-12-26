@@ -435,6 +435,21 @@
     whatsNewBody: $('whats-new-body'),
     whatsNewAckBtn: $('whats-new-ack-btn'),
 
+    // Invite QR modal
+    hdrInviteBtn: $('hdr-invite-btn'),
+    partyInviteBtn: $('party-invite-btn'),
+    inviteModal: $('invite-modal'),
+    inviteCloseBtn: $('invite-close-btn'),
+    inviteDoneBtn: $('invite-done-btn'),
+    inviteQrImage: $('invite-qr-image'),
+    inviteQrStatus: $('invite-qr-status'),
+    invitePinNote: $('invite-pin-note'),
+    inviteUrlBox: $('invite-url-box'),
+    inviteUrlText: $('invite-url-text'),
+    inviteError: $('invite-error'),
+    inviteCopyBtn: $('invite-copy-btn'),
+    inviteShareBtn: $('invite-share-btn'),
+
     // Leave modal
     leaveModal: $('leave-modal'),
     leaveCancelBtn: $('leave-cancel-btn'),
@@ -2555,6 +2570,7 @@
       closeShopModal();
       closeEditCharModal();
       closeItemInspector();
+      closeInviteModal();
       playerGm.stop();
       els.actionTextarea.value = '';
       updateCharCounter();
@@ -2874,6 +2890,101 @@
     els.whatsNewModal.classList.add('hidden');
   }
 
+  // ==================== INVITE QR MODAL ====================
+  const inviteState = { url: '', loading: false };
+
+  async function openInviteModal() {
+    if (!els.inviteModal) return;
+    els.inviteModal.classList.remove('hidden');
+    showError(els.inviteError, '');
+    els.invitePinNote.classList.add('hidden');
+    els.inviteCopyBtn.textContent = '📋 Link kopieren';
+    els.inviteCopyBtn.disabled = !inviteState.url;
+    els.inviteShareBtn.classList.toggle('hidden', typeof navigator.share !== 'function' || !inviteState.url);
+
+    if (inviteState.loading) return;
+    inviteState.loading = true;
+    if (!inviteState.url) {
+      els.inviteQrImage.classList.add('hidden');
+      els.inviteQrStatus.classList.remove('hidden');
+      els.inviteQrStatus.textContent = 'QR-Code wird geladen…';
+      els.inviteUrlBox.classList.add('hidden');
+    }
+
+    try {
+      const headers = {};
+      const pin = getSavedPin();
+      if (pin) headers['X-Room-Pin'] = pin;
+      const res = await fetch('/api/join-info', { headers });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const inviteUrl = data.url || data.playUrl || data.localUrl || `${window.location.origin}/play`;
+      inviteState.url = inviteUrl;
+
+      if (data.qrDataUrl) {
+        els.inviteQrImage.src = data.qrDataUrl;
+        els.inviteQrImage.classList.remove('hidden');
+        els.inviteQrStatus.classList.add('hidden');
+      } else {
+        els.inviteQrStatus.textContent = 'QR-Code nicht verfügbar';
+      }
+
+      els.inviteUrlText.textContent = inviteUrl;
+      els.inviteUrlBox.classList.remove('hidden');
+      els.invitePinNote.classList.toggle('hidden', !(data.pinRequired && data.roomPinHint));
+      els.inviteCopyBtn.disabled = false;
+      els.inviteShareBtn.classList.toggle('hidden', typeof navigator.share !== 'function');
+    } catch {
+      els.inviteQrStatus.textContent = 'QR-Code konnte nicht geladen werden.';
+      showError(els.inviteError, 'Einladungs-QR konnte nicht geladen werden. Bitte Verbindung prüfen.');
+    } finally {
+      inviteState.loading = false;
+    }
+  }
+
+  function closeInviteModal() {
+    els.inviteModal?.classList.add('hidden');
+  }
+
+  async function copyInviteUrl() {
+    if (!inviteState.url) return;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(inviteState.url);
+      } else {
+        const tmp = document.createElement('textarea');
+        tmp.value = inviteState.url;
+        tmp.setAttribute('readonly', '');
+        tmp.style.position = 'fixed';
+        tmp.style.opacity = '0';
+        document.body.appendChild(tmp);
+        tmp.select();
+        document.execCommand('copy');
+        tmp.remove();
+      }
+      els.inviteCopyBtn.textContent = '✓ Kopiert!';
+      showToast({ icon: '📋', title: 'Einladungslink kopiert', message: 'Einfach an Mitspieler senden.' });
+      setTimeout(() => { els.inviteCopyBtn.textContent = '📋 Link kopieren'; }, 2000);
+    } catch {
+      showError(els.inviteError, 'Link konnte nicht kopiert werden.');
+    }
+  }
+
+  async function shareInviteUrl() {
+    if (!inviteState.url || typeof navigator.share !== 'function') return;
+    try {
+      await navigator.share({
+        title: 'Camelbob · Mitspielen',
+        text: 'Tritt unserem Abenteuer bei!',
+        url: inviteState.url
+      });
+    } catch (err) {
+      if (err?.name !== 'AbortError') {
+        showError(els.inviteError, 'Teilen fehlgeschlagen.');
+      }
+    }
+  }
+
   // ==================== SOCKET LISTENERS ====================
   socket.on('connect', () => {
     els.connBanner.classList.add('hidden');
@@ -3135,6 +3246,22 @@
   els.hdrWhatsNewBtn.addEventListener('click', openWhatsNewModal);
   els.whatsNewCloseBtn.addEventListener('click', closeWhatsNewModal);
   els.whatsNewAckBtn.addEventListener('click', closeWhatsNewModal);
+
+  // Invite QR modal triggers
+  els.hdrInviteBtn.addEventListener('click', openInviteModal);
+  els.partyInviteBtn.addEventListener('click', openInviteModal);
+  els.inviteCloseBtn.addEventListener('click', closeInviteModal);
+  els.inviteDoneBtn.addEventListener('click', closeInviteModal);
+  els.inviteCopyBtn.addEventListener('click', copyInviteUrl);
+  els.inviteShareBtn.addEventListener('click', shareInviteUrl);
+  els.inviteModal.addEventListener('click', (e) => {
+    if (e.target === els.inviteModal) closeInviteModal();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !els.inviteModal.classList.contains('hidden')) {
+      closeInviteModal();
+    }
+  });
 
   // Chronicle collapse toggle
   els.chronicleToggleBtn.addEventListener('click', () => {

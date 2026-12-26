@@ -362,7 +362,12 @@ app.get('/api/join-info', async (req, res) => {
     const playUrl = `${baseUrl}/play`;
     // Private rooms already require a room cookie or GM authorization on this route.
     // Their shared screen should invite new devices without sharing a hero key.
-    const canRevealPin = privateRoom || isLocalhostRequest(req) || (GM_SECRET && hasValidGmAuth(req));
+    const pinHeader = typeof req.headers['x-room-pin'] === 'string' ? req.headers['x-room-pin'].trim() : '';
+    const canRevealPin =
+      privateRoom ||
+      isLocalhostRequest(req) ||
+      (GM_SECRET && hasValidGmAuth(req)) ||
+      (Boolean(ROOM_PIN) && Boolean(pinHeader) && isPinValid(pinHeader));
     const inviteUrl =
       ROOM_PIN && canRevealPin ? `${playUrl}?pin=${encodeURIComponent(ROOM_PIN)}` : playUrl;
     const localUrl = `http://localhost:${PORT}/play`;

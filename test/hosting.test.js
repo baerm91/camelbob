@@ -69,6 +69,7 @@ test('Raum-QR enthält die PIN nur nach Anmeldung und keinen persönlichen Schl�
       assert.equal((await fetch(base+'/play',{headers:{cookie:personalCookie}})).status,200);
       const home=await (await fetch(base+'/',{headers:{cookie:personalCookie}})).text();
       assert.ok(home.includes('id="voice-choice"') && home.includes('id="play-screen"'));
+      assert.ok(home.includes('id="hdr-invite-btn"') && home.includes('id="party-invite-btn"') && home.includes('id="invite-modal"'));
       assert.ok(!(await (await fetch(base+'/screen',{headers:{cookie:personalCookie}})).text()).includes('id="play-screen"'));
       assert.equal((await fetch(base+'/api/gm/state',{headers:{cookie:personalCookie}})).status,401);
       const screen=await fetch(base+'/screen?pin=4321');
@@ -123,4 +124,42 @@ test('Compact MCP waits preserve questions, prior actions and dice results', asy
   const loot = await call('update_player',{playerId:hero.id,treasures:[{name:'Ring',description:'Blau'}]});
   assert.ok(loot.itemLore[0].artId);
   assert.ok((await call('get_game_state')).shop);
+});
+
+test('join-info reveals PIN only with valid x-room-pin header in non-private PIN rooms', () => {
+  const script = `
+    import {server} from './src/server.js';
+    import assert from 'node:assert/strict';
+    import {once} from 'node:events';
+    if (!server.listening) await once(server,'listening');
+    const base='http://127.0.0.1:'+server.address().port;
+    try {
+      const noPin = await (await fetch(base+'/api/join-info',{headers:{'x-forwarded-for':'203.0.113.10'}})).json();
+      assert.equal(noPin.url,'https://room.example/play');
+      assert.equal(noPin.roomPinHint,null);
+      const wrongPin = await (await fetch(base+'/api/join-info',{headers:{'x-forwarded-for':'203.0.113.10','x-room-pin':'0000'}})).json();
+      assert.equal(wrongPin.url,'https://room.example/play');
+      assert.equal(wrongPin.roomPinHint,null);
+      const validPin = await (await fetch(base+'/api/join-info',{headers:{'x-forwarded-for':'203.0.113.10','x-room-pin':'4321'}})).json();
+      assert.equal(validPin.url,'https://room.example/play?pin=4321');
+      assert.equal(validPin.roomPinHint,'4321');
+      assert.ok(validPin.qrDataUrl.startsWith('data:image/png;base64,'));
+    } finally { server.close(); }
+  `;
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+    env: {
+      ...process.env,
+      HOST: '127.0.0.1',
+      PORT: '39877',
+      PUBLIC_URL: 'https://room.example',
+      PRIVATE_ROOM: '0',
+      ROOM_PIN: '4321',
+      GM_SECRET: 'test',
+      VERCEL: '0',
+      RAILWAY_PROJECT_ID: ''
+    },
+    encoding: 'utf8',
+    timeout: 10000
+  });
+  assert.equal(result.status, 0, result.stderr);
 });

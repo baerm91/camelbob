@@ -195,6 +195,9 @@
         </div>
       </div>
       <div class="hdr-actions">
+        <button id="hdr-invite-btn" type="button" class="hdr-btn hdr-btn-icon" title="Spieler per QR-Code einladen" aria-label="Spieler per QR-Code einladen">
+          <span>📲</span>
+        </button>
         <button id="hdr-whats-new-btn" type="button" class="hdr-btn hdr-btn-icon" title="Was ist neu?" aria-label="Was ist neu?">
           <span>✨</span>
         </button>
@@ -554,7 +557,10 @@
         <article class="card party-card">
           <div class="card-title-row">
             <h3>👥 Gefährten</h3>
-            <span id="party-count" class="muted-count">0</span>
+            <div class="party-head-right">
+              <button id="party-invite-btn" type="button" class="btn-chip-inline">📲 Einladen</button>
+              <span id="party-count" class="muted-count">0</span>
+            </div>
           </div>
           <div id="party-list" class="party-list"></div>
         </article>
@@ -914,6 +920,36 @@
         <button id="whats-new-ack-btn" type="button" class="btn-primary btn-large">
           ✨ Verstanden, los geht's!
         </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== INVITE QR MODAL ==================== -->
+  <div id="invite-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="invite-modal-title">
+    <div class="modal-card invite-modal-card">
+      <div class="shop-modal-head">
+        <div>
+          <span class="roll-tag">📲 Mitspielen</span>
+          <h2 id="invite-modal-title">Spieler einladen</h2>
+        </div>
+        <button id="invite-close-btn" type="button" class="modal-close-x" aria-label="Schließen">✕</button>
+      </div>
+      <p class="invite-lead">Scanne diesen QR-Code mit der Handykamera, um direkt diesem Spiel beizutreten.</p>
+      <div class="invite-qr-frame">
+        <img id="invite-qr-image" class="invite-qr-image hidden" alt="QR-Code zum Mitspielen" />
+        <p id="invite-qr-status" class="invite-qr-status">QR-Code wird geladen…</p>
+      </div>
+      <p id="invite-pin-note" class="invite-pin-note hidden">🔑 Die Raum-PIN ist im QR-Code und Link bereits enthalten.</p>
+      <div id="invite-url-box" class="invite-url-box hidden">
+        <code id="invite-url-text"></code>
+      </div>
+      <div id="invite-error" class="inline-error hidden" role="alert"></div>
+      <div class="invite-actions">
+        <div class="invite-actions-row">
+          <button id="invite-copy-btn" type="button" class="btn-primary">📋 Link kopieren</button>
+          <button id="invite-share-btn" type="button" class="btn-secondary hidden">📤 Teilen</button>
+        </div>
+        <button id="invite-done-btn" type="button" class="btn-secondary">Schließen</button>
       </div>
     </div>
   </div>
