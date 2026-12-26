@@ -54,6 +54,9 @@ Standardmäßig läuft der Server auf Port `3000` (konfigurierbar über `PORT`).
 
 ## 🤖 KI-Spielleiter via MCP verbinden
 
+### Option 0: Direkt im Handy-Browser (eigener Tab „Leitung“)
+Jeder beigetretene Spieler kann im eigenen Tab **🧙 Leitung** seinen eigenen API-Schlüssel eintragen (**OpenAI**, **Google Gemini**, **Anthropic Claude**, **OpenRouter** oder einen eigenen OpenAI-kompatiblen Endpunkt) und gleichzeitig mitspielen. Es leitet immer höchstens ein Spieler gleichzeitig – andere können übernehmen, sobald die Rolle freigegeben wird oder der aktive Host offline geht. Der Schlüssel bleibt ausschließlich im Browser des jeweiligen Spielers (standardmäßig nur für die Sitzung, optional lokal merkbar) und wird nie an den Camelbob-Server gesendet. Die Spielleitung arbeitet direkt auf dem aktiven Spielstand inklusive Speichern und Laden von Spielständen (ohne `reset_game`). Der externe MCP-Weg bleibt parallel weiter nutzbar.
+
 ### Option 1: Streamable HTTP (empfohlen)
 Verbinde deinen MCP-Client (z. B. Antigravity, Cursor, VS Code, MCP Inspector) direkt mit:
 

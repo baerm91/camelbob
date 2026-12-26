@@ -948,11 +948,13 @@
     switchTab('action');
     $('scene-card').scrollIntoView({block:'start'});
   });
+  const playerGm = window.createPlayerGm(socket, showToast);
 
   function applyPlayerState(newState) {
     if (!newState || !newState.player) return;
 
     phone.update(newState);
+    playerGm.update(newState);
     roomChat.update(newState.chat,newState.player.id,newState.activeSlot);
     const prevAction = state.gameState?.player?.pendingAction;
     const nextAction = newState.player.pendingAction;
@@ -1964,6 +1966,8 @@
     $('tab-action').classList.toggle('active', tabName === 'action');
     $('tab-hero').classList.toggle('active', tabName === 'hero');
     $('tab-whispers').classList.toggle('active', tabName === 'whispers');
+    $('tab-gm').classList.toggle('active', tabName === 'gm');
+    if (tabName === 'gm') playerGm.onOpen();
 
     if (tabName === 'whispers') {
       state.unreadWhispers = 0;
@@ -2551,6 +2555,7 @@
       closeShopModal();
       closeEditCharModal();
       closeItemInspector();
+      playerGm.stop();
       els.actionTextarea.value = '';
       updateCharCounter();
       showScreen('join');

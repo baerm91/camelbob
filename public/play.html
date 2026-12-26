@@ -605,6 +605,74 @@
           </div>
         </div>
       </section>
+
+      <!-- TAB 4: SPIELLEITER -->
+      <section id="tab-gm" class="tab-panel gm-tab" role="tabpanel" aria-label="Spielleiter">
+        <article class="card gm-status-card">
+          <div class="gm-status-head">
+            <h3>🧙 KI-Spielleiter</h3>
+            <span id="gm-status-badge" class="gm-badge" data-state="free">Frei</span>
+          </div>
+          <p id="gm-status" class="gm-status-text" role="status"></p>
+          <div id="gm-lock-notice" class="gm-lock-notice" hidden></div>
+          <div id="gm-active-controls" class="gm-active-controls" hidden>
+            <button type="button" id="gm-run-now" class="btn-primary">▶ Jetzt reagieren</button>
+            <div class="gm-controls-row">
+              <button type="button" id="gm-pause" class="btn-secondary">⏸ Automatik pausieren</button>
+              <button type="button" id="gm-stop" class="btn-danger">🔓 Spielleitung freigeben</button>
+            </div>
+          </div>
+          <p id="gm-feedback" class="gm-feedback" role="status"></p>
+        </article>
+
+        <article id="gm-config-card" class="card gm-config-card">
+          <div class="card-title-row">
+            <h3>🔑 Anbieter &amp; eigener API-Schlüssel</h3>
+          </div>
+          <div class="gm-privacy-box">
+            Dein Schlüssel bleibt ausschließlich auf diesem Gerät und wird nur direkt an deinen gewählten KI-Anbieter gesendet – niemals an den Camelbob-Server. Geheime Fragen oder Nachrichten anderer Spieler werden hier nicht angezeigt.
+          </div>
+          <div class="gm-field">
+            <label for="gm-provider">Anbieter</label>
+            <select id="gm-provider"></select>
+          </div>
+          <div class="gm-field" id="gm-baseurl-wrap" hidden>
+            <label for="gm-baseurl">Basis-URL (OpenAI-kompatibel)</label>
+            <input id="gm-baseurl" type="url" placeholder="https://api.example.com/v1" autocomplete="off" />
+          </div>
+          <div class="gm-field">
+            <label for="gm-model">Modell</label>
+            <div class="gm-row">
+              <input id="gm-model" type="text" list="gm-model-list" placeholder="z. B. gpt-4.1-mini" autocomplete="off" />
+              <datalist id="gm-model-list"></datalist>
+              <button type="button" id="gm-fetch-models" class="btn-secondary gm-inline-btn">Modelle laden</button>
+            </div>
+          </div>
+          <div class="gm-field">
+            <label for="gm-api-key">API-Schlüssel</label>
+            <div class="gm-row">
+              <input id="gm-api-key" type="password" placeholder="API-Schlüssel (bleibt nur hier) …" autocomplete="off" />
+              <button type="button" id="gm-clear-key" class="btn-secondary gm-inline-btn">Löschen</button>
+            </div>
+          </div>
+          <label class="gm-check"><input type="checkbox" id="gm-remember-key"> Schlüssel auf diesem Gerät merken</label>
+          <label class="gm-check"><input type="checkbox" id="gm-auto-run" checked> Automatisch bei Fragen, Aktionen &amp; Würfen</label>
+          <button type="button" id="gm-start" class="btn-primary btn-large">🧙 Als Spielleiter starten</button>
+        </article>
+
+        <article id="gm-saves-card" class="card gm-saves-card" hidden>
+          <div class="gm-status-head">
+            <h3>💾 Spielstände</h3>
+            <span id="gm-active-slot-badge" class="gm-slot-pill">default</span>
+          </div>
+          <p class="gm-note">Der aktive Spielstand wird nach jedem Spielzug automatisch gespeichert.</p>
+          <div class="gm-row">
+            <input id="gm-save-name" type="text" maxlength="40" placeholder="Neuer Speichername …" autocomplete="off" />
+            <button type="button" id="gm-save-btn" class="btn-secondary gm-inline-btn">Speichern</button>
+          </div>
+          <div id="gm-saves-list" class="gm-saves-list"></div>
+        </article>
+      </section>
     </main>
 
     <!-- Bottom Navigation Bar -->
@@ -630,6 +698,13 @@
           <span id="whisper-badge" class="unread-badge hidden">0</span>
         </span>
         <span class="nav-label">Geheim</span>
+      </button>
+      <button type="button" class="nav-tab" data-tab="gm" role="tab" aria-selected="false">
+        <span class="nav-icon-wrap">
+          <span class="nav-icon">🧙</span>
+          <span id="gm-tab-dot" class="gm-tab-dot hidden" aria-hidden="true"></span>
+        </span>
+        <span class="nav-label">Leitung</span>
       </button>
     </nav>
   </div>
@@ -861,6 +936,7 @@
   <script src="/soundEngine.js"></script>
   <script src="/tiny-voice.js"></script>
   <script src="/phone.js"></script>
+  <script src="/playerGm.js"></script>
   <script src="/play.js"></script>
 </body>
 </html>

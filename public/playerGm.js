@@ -1,0 +1,925 @@
+window.createPlayerGm = function createPlayerGm(socket, toast) {
+  'use strict';
+
+  const el = (id) => document.getElementById(id);
+
+  const PROVIDERS = {
+    openai: {
+      label: 'OpenAI (GPT)',
+      format: 'openai',
+      url: 'https://api.openai.com/v1/chat/completions',
+      modelsUrl: 'https://api.openai.com/v1/models',
+      defaultModel: 'gpt-4.1-mini',
+      suggestions: ['gpt-4.1-mini', 'gpt-4.1', 'gpt-4o-mini', 'gpt-4o', 'gpt-5-mini', 'gpt-5']
+    },
+    gemini: {
+      label: 'Google Gemini',
+      format: 'openai',
+      url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
+      modelsUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/models',
+      defaultModel: 'gemini-2.5-flash',
+      suggestions: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.5-flash-lite']
+    },
+    anthropic: {
+      label: 'Anthropic (Claude)',
+      format: 'anthropic',
+      url: 'https://api.anthropic.com/v1/messages',
+      modelsUrl: null,
+      defaultModel: 'claude-sonnet-4-5',
+      suggestions: ['claude-sonnet-4-5', 'claude-haiku-4-5', 'claude-opus-4-5']
+    },
+    openrouter: {
+      label: 'OpenRouter',
+      format: 'openai',
+      url: 'https://openrouter.ai/api/v1/chat/completions',
+      modelsUrl: 'https://openrouter.ai/api/v1/models',
+      defaultModel: 'openai/gpt-4.1-mini',
+      suggestions: ['openai/gpt-4.1-mini', 'google/gemini-2.5-flash', 'anthropic/claude-sonnet-4.5']
+    },
+    custom: {
+      label: 'Eigener Anbieter (OpenAI-kompatibel)',
+      format: 'openai',
+      url: '',
+      modelsUrl: null,
+      defaultModel: '',
+      suggestions: [],
+      keyOptional: true
+    }
+  };
+
+  const KEYS = {
+    config: 'camelbob.gm.config',
+    sessionKey: 'camelbob.gm.sessionKey',
+    savedKey: 'camelbob.gm.savedKey',
+    leaseId: 'camelbob.gm.leaseId',
+    active: 'camelbob.gm.active'
+  };
+
+  const PRIORITY = { question: 4, rolls: 3, actions: 2, manual: 1 };
+
+  const tabDotEl = el('gm-tab-dot');
+  const statusBadgeEl = el('gm-status-badge');
+  const statusEl = el('gm-status');
+  const lockNoticeEl = el('gm-lock-notice');
+  const activeControlsEl = el('gm-active-controls');
+  const configCardEl = el('gm-config-card');
+  const savesCardEl = el('gm-saves-card');
+  const activeSlotBadgeEl = el('gm-active-slot-badge');
+  const providerEl = el('gm-provider');
+  const baseUrlWrap = el('gm-baseurl-wrap');
+  const baseUrlEl = el('gm-baseurl');
+  const modelEl = el('gm-model');
+  const modelListEl = el('gm-model-list');
+  const fetchModelsBtn = el('gm-fetch-models');
+  const apiKeyEl = el('gm-api-key');
+  const clearKeyBtn = el('gm-clear-key');
+  const rememberKeyEl = el('gm-remember-key');
+  const autoRunEl = el('gm-auto-run');
+  const startBtn = el('gm-start');
+  const runNowBtn = el('gm-run-now');
+  const pauseBtn = el('gm-pause');
+  const stopBtn = el('gm-stop');
+  const feedbackEl = el('gm-feedback');
+  const saveNameEl = el('gm-save-name');
+  const saveBtn = el('gm-save-btn');
+  const savesListEl = el('gm-saves-list');
+
+  if (!statusEl || !startBtn) {
+    return { update() {}, stop() {}, onOpen() {} };
+  }
+
+  let gameState = null;
+  let active = false;
+  let leaseId = sessionStorage.getItem(KEYS.leaseId) || null;
+  let spec = null; // { prompt, tools }
+  let running = false;
+  let paused = false;
+  let queuedReason = null;
+  let autoTimer = null;
+  let abortCtrl = null;
+  let lastAutoKey = '';
+  let prevPendingRollIds = new Set();
+  let resumeAttempted = false;
+  let claiming = false;
+
+  function loadConfig() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(KEYS.config) || '{}');
+      return raw && typeof raw === 'object' ? raw : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function saveConfig() {
+    const cfg = {
+      provider: providerEl.value,
+      model: modelEl.value.trim(),
+      baseUrl: baseUrlEl.value.trim(),
+      rememberKey: rememberKeyEl.checked,
+      autoRun: autoRunEl.checked
+    };
+    localStorage.setItem(KEYS.config, JSON.stringify(cfg));
+  }
+
+  function getStoredKey() {
+    return (sessionStorage.getItem(KEYS.sessionKey) || localStorage.getItem(KEYS.savedKey) || '').trim();
+  }
+
+  function persistKey(value) {
+    const key = String(value || '').trim();
+    if (key) {
+      sessionStorage.setItem(KEYS.sessionKey, key);
+      if (rememberKeyEl.checked) localStorage.setItem(KEYS.savedKey, key);
+      else localStorage.removeItem(KEYS.savedKey);
+    } else {
+      sessionStorage.removeItem(KEYS.sessionKey);
+      localStorage.removeItem(KEYS.savedKey);
+    }
+  }
+
+  function setFeedback(text, isError = false) {
+    feedbackEl.textContent = text || '';
+    feedbackEl.dataset.error = isError ? 'true' : 'false';
+  }
+
+  function normalizeBaseUrl(raw) {
+    return String(raw || '').trim().replace(/\/+$/, '');
+  }
+
+  function resolveChatUrl(providerId, customBase) {
+    const p = PROVIDERS[providerId] || PROVIDERS.openai;
+    if (providerId !== 'custom') return p.url;
+    const base = normalizeBaseUrl(customBase);
+    if (!base) return '';
+    if (base.endsWith('/chat/completions')) return base;
+    if (/\/v\d+(?:beta)?$/i.test(base)) return base + '/chat/completions';
+    return base + '/chat/completions';
+  }
+
+  function resolveModelsUrl(providerId, customBase) {
+    const p = PROVIDERS[providerId] || PROVIDERS.openai;
+    if (providerId !== 'custom') return p.modelsUrl;
+    const base = normalizeBaseUrl(customBase);
+    if (!base) return null;
+    if (base.endsWith('/chat/completions')) return base.slice(0, -'/chat/completions'.length) + '/models';
+    if (base.endsWith('/models')) return base;
+    return base + '/models';
+  }
+
+  function populateModelSuggestions(items) {
+    modelListEl.replaceChildren();
+    for (const id of items) {
+      const opt = document.createElement('option');
+      opt.value = id;
+      modelListEl.appendChild(opt);
+    }
+  }
+
+  function applyProviderUi(resetModel = false) {
+    const p = PROVIDERS[providerEl.value] || PROVIDERS.openai;
+    baseUrlWrap.hidden = providerEl.value !== 'custom';
+    fetchModelsBtn.hidden = providerEl.value === 'anthropic';
+    apiKeyEl.placeholder = p.keyOptional ? 'Optionaler API-Schlüssel …' : 'API-Schlüssel (bleibt nur hier) …';
+    if (resetModel) {
+      modelEl.value = p.defaultModel || '';
+    } else if (!modelEl.value.trim() && p.defaultModel) {
+      modelEl.value = p.defaultModel;
+    }
+    populateModelSuggestions(p.suggestions || []);
+    saveConfig();
+  }
+
+  function initForm() {
+    providerEl.replaceChildren();
+    for (const [id, info] of Object.entries(PROVIDERS)) {
+      const opt = document.createElement('option');
+      opt.value = id;
+      opt.textContent = info.label;
+      providerEl.appendChild(opt);
+    }
+    const cfg = loadConfig();
+    providerEl.value = PROVIDERS[cfg.provider] ? cfg.provider : 'openai';
+    baseUrlEl.value = cfg.baseUrl || '';
+    modelEl.value = cfg.model || PROVIDERS[providerEl.value].defaultModel || '';
+    rememberKeyEl.checked = Boolean(cfg.rememberKey);
+    autoRunEl.checked = cfg.autoRun !== false;
+    apiKeyEl.value = getStoredKey();
+    applyProviderUi(false);
+    renderStatus();
+  }
+
+  function renderStatus() {
+    const host = gameState?.gmHost || null;
+    const isMe = active && (!host || host.playerId === gameState?.player?.id);
+    const otherOnline = !isMe && Boolean(host && host.online);
+    const otherOffline = !isMe && Boolean(host && !host.online);
+
+    activeControlsEl.hidden = !isMe;
+    savesCardEl.hidden = !isMe;
+    startBtn.hidden = isMe;
+    startBtn.disabled = otherOnline || claiming;
+    pauseBtn.textContent = paused ? '▶ Automatik fortsetzen' : '⏸ Automatik pausieren';
+    runNowBtn.disabled = running;
+    activeSlotBadgeEl.textContent = gameState?.activeSlot || 'default';
+
+    if (tabDotEl) {
+      if (!host && !active) {
+        tabDotEl.classList.add('hidden');
+      } else {
+        tabDotEl.classList.remove('hidden');
+        tabDotEl.dataset.state = isMe ? (running ? 'thinking' : 'active') : (host.online ? 'other' : 'offline');
+      }
+    }
+
+    if (otherOnline) {
+      lockNoticeEl.hidden = false;
+      lockNoticeEl.textContent = `🔒 ${host.name} stellt aktuell die Spielleitung. Du kannst übernehmen, sobald ${host.name} die Rolle freigibt oder offline geht.`;
+    } else {
+      lockNoticeEl.hidden = true;
+      lockNoticeEl.textContent = '';
+    }
+
+    if (isMe) {
+      const pName = PROVIDERS[providerEl.value]?.label || providerEl.value;
+      if (running) {
+        statusBadgeEl.dataset.state = 'thinking';
+        statusBadgeEl.textContent = 'Denkt nach…';
+        statusEl.textContent = `Du leitest die Runde (${pName}) und verarbeitest gerade den Spielzug.`;
+      } else if (paused) {
+        statusBadgeEl.dataset.state = 'paused';
+        statusBadgeEl.textContent = 'Pausiert';
+        statusEl.textContent = `Du leitest die Runde (${pName}). Die Automatik ist vorübergehend pausiert.`;
+      } else {
+        statusBadgeEl.dataset.state = 'active';
+        statusBadgeEl.textContent = 'Aktiv (Du)';
+        statusEl.textContent = `Du leitest die Runde (${pName}). Dein Schlüssel bleibt nur in diesem Browser.`;
+      }
+    } else if (otherOnline) {
+      statusBadgeEl.dataset.state = 'busy';
+      statusBadgeEl.textContent = 'Belegt';
+      statusEl.textContent = `Aktuelle Spielleitung: ${host.name}${host.provider ? ' · ' + (PROVIDERS[host.provider]?.label || host.provider) : ''}.`;
+      startBtn.textContent = '🔒 Derzeit vergeben';
+    } else if (otherOffline) {
+      statusBadgeEl.dataset.state = 'offline';
+      statusBadgeEl.textContent = 'Offline';
+      statusEl.textContent = `${host.name} ist derzeit offline. Du kannst die verwaiste Spielleitung jetzt übernehmen.`;
+      startBtn.textContent = '🧙 Verwaiste Leitung übernehmen';
+    } else {
+      statusBadgeEl.dataset.state = 'free';
+      statusBadgeEl.textContent = 'Frei';
+      statusEl.textContent = 'Noch kein Spieler stellt den Spielleiter. Ein externer MCP-Client bleibt parallel weiter nutzbar.';
+      startBtn.textContent = '🧙 Als Spielleiter starten';
+    }
+    configCardEl.dataset.active = isMe ? 'true' : 'false';
+  }
+
+  function onOpen() {
+    renderStatus();
+    if (active) loadSaves();
+  }
+
+  providerEl.addEventListener('change', () => applyProviderUi(true));
+  baseUrlEl.addEventListener('change', saveConfig);
+  modelEl.addEventListener('change', saveConfig);
+  apiKeyEl.addEventListener('input', () => persistKey(apiKeyEl.value));
+  rememberKeyEl.addEventListener('change', () => {
+    saveConfig();
+    persistKey(apiKeyEl.value);
+  });
+  autoRunEl.addEventListener('change', () => {
+    saveConfig();
+    if (autoRunEl.checked && active && !paused) maybeAutoTrigger();
+  });
+
+  clearKeyBtn.addEventListener('click', () => {
+    apiKeyEl.value = '';
+    persistKey('');
+    setFeedback('API-Schlüssel lokal gelöscht.');
+  });
+
+  fetchModelsBtn.addEventListener('click', async () => {
+    const providerId = providerEl.value;
+    const url = resolveModelsUrl(providerId, baseUrlEl.value);
+    if (!url) return setFeedback('Bitte zuerst eine gültige Basis-URL eingeben.', true);
+    const key = apiKeyEl.value.trim();
+    const p = PROVIDERS[providerId];
+    if (!key && !p?.keyOptional) return setFeedback('Bitte zuerst einen API-Schlüssel eingeben.', true);
+    fetchModelsBtn.disabled = true;
+    setFeedback('Lade verfügbare Modelle …');
+    try {
+      const headers = {};
+      if (key) headers.Authorization = `Bearer ${key}`;
+      const res = await fetch(url, { method: 'GET', headers, signal: AbortSignal.timeout?.(15000) });
+      if (!res.ok) throw new Error(formatHttpError(res.status, await safeReadText(res)));
+      const data = await res.json();
+      let ids = (Array.isArray(data?.data) ? data.data : [])
+        .map((m) => String(m?.id || '').replace(/^models\//, ''))
+        .filter(Boolean);
+      if (providerId === 'openai') {
+        const filtered = ids.filter((id) => /^(gpt-|o[1-9]|chatgpt-)/i.test(id));
+        if (filtered.length) ids = filtered;
+      }
+      ids = [...new Set(ids)].sort();
+      if (!ids.length) {
+        setFeedback('Verbindung OK, aber keine Modelle in der Antwort gefunden.');
+      } else {
+        populateModelSuggestions(ids);
+        if (!modelEl.value.trim()) modelEl.value = ids[0];
+        setFeedback(`Verbindung OK · ${ids.length} Modelle geladen.`);
+      }
+    } catch (err) {
+      setFeedback(formatFetchError(err), true);
+    } finally {
+      fetchModelsBtn.disabled = false;
+    }
+  });
+
+  async function safeReadText(res) {
+    try {
+      return await res.text();
+    } catch {
+      return '';
+    }
+  }
+
+  function formatHttpError(status, body) {
+    let detail = '';
+    try {
+      const parsed = JSON.parse(body);
+      detail = parsed?.error?.message || parsed?.message || '';
+    } catch {
+      detail = String(body || '').slice(0, 140);
+    }
+    if (status === 401 || status === 403) return 'API-Schlüssel ungültig oder ohne Berechtigung.' + (detail ? ` (${detail})` : '');
+    if (status === 429) return 'Anfragenlimit oder Guthaben erschöpft (HTTP 429).' + (detail ? ` (${detail})` : '');
+    if (status === 404) return 'Modell oder Endpunkt nicht gefunden (HTTP 404).' + (detail ? ` (${detail})` : '');
+    return `Anbieter-Fehler (HTTP ${status}).` + (detail ? ` ${detail}` : '');
+  }
+
+  function formatFetchError(err) {
+    if (err?.name === 'AbortError') return 'Anfrage abgebrochen.';
+    const msg = String(err?.message || err || 'Unbekannter Fehler.');
+    if (/Failed to fetch|NetworkError|Load failed/i.test(msg)) {
+      return 'Anbieter nicht erreichbar oder CORS blockiert. Prüfe Internetverbindung, URL und Anbieter.';
+    }
+    return msg;
+  }
+
+  function deactivateLocal(message, isError = false) {
+    active = false;
+    running = false;
+    paused = false;
+    queuedReason = null;
+    clearTimeout(autoTimer);
+    autoTimer = null;
+    abortCtrl?.abort();
+    abortCtrl = null;
+    leaseId = null;
+    spec = null;
+    sessionStorage.removeItem(KEYS.leaseId);
+    sessionStorage.removeItem(KEYS.active);
+    renderStatus();
+    if (message) setFeedback(message, isError);
+  }
+
+  async function claimHost({ silent = false } = {}) {
+    if (claiming) return;
+    if (!socket.connected) {
+      if (!silent) setFeedback('Keine Verbindung zum Spielserver.', true);
+      return;
+    }
+    const providerId = providerEl.value;
+    const p = PROVIDERS[providerId] || PROVIDERS.openai;
+    const key = apiKeyEl.value.trim();
+    const model = modelEl.value.trim();
+    if (!key && !p.keyOptional) {
+      if (!silent) setFeedback('Bitte zuerst einen API-Schlüssel eingeben.', true);
+      return;
+    }
+    if (!model) {
+      if (!silent) setFeedback('Bitte ein Modell wählen oder eingeben.', true);
+      return;
+    }
+    if (providerId === 'custom' && !resolveChatUrl(providerId, baseUrlEl.value)) {
+      if (!silent) setFeedback('Bitte eine Basis-URL für den eigenen Anbieter eingeben.', true);
+      return;
+    }
+    saveConfig();
+    persistKey(key);
+    claiming = true;
+    renderStatus();
+    try {
+      const reply = await socket.timeout(15000).emitWithAck('gm:claim', {
+        provider: providerId,
+        leaseId
+      });
+      if (!reply?.ok) {
+        if (!silent) {
+          setFeedback(reply?.error || 'Spielleitung konnte nicht gestartet werden.', reply?.code !== 'HOST_ACTIVE');
+        }
+        return;
+      }
+      active = true;
+      paused = false;
+      leaseId = reply.leaseId;
+      spec = { prompt: reply.prompt, tools: reply.tools };
+      sessionStorage.setItem(KEYS.leaseId, leaseId);
+      sessionStorage.setItem(KEYS.active, '1');
+      renderStatus();
+      setFeedback('Spielleitung bereit.');
+      loadSaves();
+      if (reply.hasPendingQuestions) {
+        scheduleTurn('question', 200);
+      } else if (!silent && autoRunEl.checked) {
+        maybeAutoTrigger(true);
+      }
+    } catch {
+      if (!silent) setFeedback('Keine Antwort vom Spielserver.', true);
+    } finally {
+      claiming = false;
+      renderStatus();
+    }
+  }
+
+  async function releaseHost() {
+    const oldLease = leaseId;
+    deactivateLocal('Spielleitung freigegeben. Ein anderer Spieler kann jetzt übernehmen.');
+    if (oldLease && socket.connected) {
+      try {
+        await socket.timeout(10000).emitWithAck('gm:release', { leaseId: oldLease });
+      } catch {
+        // ignore network errors on release
+      }
+    }
+  }
+
+  startBtn.addEventListener('click', () => claimHost({ silent: false }));
+  stopBtn.addEventListener('click', () => releaseHost());
+  pauseBtn.addEventListener('click', () => {
+    paused = !paused;
+    renderStatus();
+    if (!paused && autoRunEl.checked) maybeAutoTrigger();
+  });
+  runNowBtn.addEventListener('click', () => {
+    if (!active) return;
+    runGmTurn('manual');
+  });
+
+  function scheduleTurn(reason, delay = 800) {
+    if (!active || paused || !autoRunEl.checked) return;
+    if (running) {
+      if (!queuedReason || PRIORITY[reason] > PRIORITY[queuedReason]) queuedReason = reason;
+      return;
+    }
+    clearTimeout(autoTimer);
+    autoTimer = setTimeout(() => {
+      autoTimer = null;
+      if (active && !paused && autoRunEl.checked) runGmTurn(reason);
+    }, delay);
+  }
+
+  function compactStateForPrompt(s) {
+    return {
+      activeSlot: s.activeSlot,
+      campaign: s.campaign,
+      recap: s.recap,
+      recentScenes: s.recentScenes,
+      scene: s.scene,
+      round: s.round,
+      players: s.players,
+      enemies: s.enemies,
+      shop: s.shop,
+      bestiary: s.bestiary,
+      chronicle: s.chronicle,
+      pendingQuestions: s.pendingQuestions,
+      recentLog: s.recentLog
+    };
+  }
+
+  function turnDirective(task, s) {
+    if (task === 'question') {
+      return `Es gibt ${s.pendingQuestions.length} offene private Spielerfrage(n) in pendingQuestions. Beantworte JEDE einzelne ausschließlich mit answer_question. Rufe narrate in diesem Zug NICHT auf und verrate nichts öffentlich.`;
+    }
+    if (task === 'rolls') {
+      return 'Alle angeforderten Würfelproben wurden abgeschlossen (siehe lastRoll bei den Helden). Wende die Ergebnisse mit den passenden Werkzeugen an (z. B. update_player, manage_enemies, award_xp, whisper_player) und erzähle die nächste Szene mit narrate (inkl. recap und 3–4 suggestedOptions).';
+    }
+    if (task === 'actions') {
+      return 'Alle aktiven Spieler haben ihre verbindliche Aktion eingereicht (pendingAction). Prüfe, ob Proben nötig sind (dann request_roll und NICHT auflösen), oder wende die Konsequenzen an und erzähle die nächste Szene mit narrate (inkl. recap und 3–4 suggestedOptions).';
+    }
+    if (s.campaign?.status === 'lobby') {
+      return 'Die Partie ist noch in der Lobby. Prüfe den Zustand, setze ggf. Kampagnentitel und Setting mit set_campaign und eröffne das Abenteuer mit narrate (inkl. prologue, recap, mood und 3–4 suggestedOptions).';
+    }
+    return 'Prüfe den aktuellen Spielstand und führe den nächsten sinnvollen Spielleiter-Schritt ausschließlich über die Werkzeuge aus (z. B. offene Fragen mit answer_question klären, Proben mit request_roll anfordern oder Szene mit narrate fortführen).';
+  }
+
+  async function callOpenAiFormat({ url, providerId, apiKey, model, messages, tools, signal }) {
+    const headers = { 'Content-Type': 'application/json' };
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+    if (providerId === 'openrouter') {
+      headers['HTTP-Referer'] = location.origin;
+      headers['X-Title'] = 'Camelbob';
+    }
+    const res = await fetch(url, {
+      method: 'POST',
+      headers,
+      signal,
+      body: JSON.stringify({
+        model,
+        messages,
+        tools,
+        tool_choice: 'auto'
+      })
+    });
+    if (!res.ok) throw new Error(formatHttpError(res.status, await safeReadText(res)));
+    return res.json();
+  }
+
+  async function callAnthropicFormat({ url, apiKey, model, system, messages, tools, signal }) {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-api-key': apiKey,
+        'anthropic-version': '2023-06-01',
+        'anthropic-dangerous-direct-browser-access': 'true'
+      },
+      signal,
+      body: JSON.stringify({
+        model,
+        max_tokens: 2048,
+        system,
+        messages,
+        tools
+      })
+    });
+    if (!res.ok) throw new Error(formatHttpError(res.status, await safeReadText(res)));
+    return res.json();
+  }
+
+  function safeParseArgs(raw) {
+    if (raw && typeof raw === 'object') return raw;
+    try {
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return null;
+    }
+  }
+
+  async function execTool(name, args) {
+    const reply = await socket.timeout(15000).emitWithAck('gm:tool', { leaseId, name, args });
+    if (reply?.code === 'NOT_HOST') {
+      deactivateLocal(reply.error || 'Spielleitung wurde übernommen.', false);
+      return { aborted: true };
+    }
+    return reply;
+  }
+
+  async function runGmTurn(reason) {
+    if (!active || !leaseId || !spec || running) return;
+    if (!socket.connected) {
+      setFeedback('Keine Verbindung zum Spielserver.', true);
+      return;
+    }
+    const providerId = providerEl.value;
+    const provider = PROVIDERS[providerId] || PROVIDERS.openai;
+    const apiKey = apiKeyEl.value.trim();
+    const model = modelEl.value.trim();
+    const url = resolveChatUrl(providerId, baseUrlEl.value);
+    if (!url || !model || (!apiKey && !provider.keyOptional)) {
+      setFeedback('Bitte Anbieter, Modell und API-Schlüssel prüfen.', true);
+      return;
+    }
+
+    running = true;
+    queuedReason = null;
+    abortCtrl = new AbortController();
+    renderStatus();
+    setFeedback('Lade Spielstand …');
+
+    try {
+      const stateReply = await socket.timeout(15000).emitWithAck('gm:state', { leaseId });
+      if (stateReply?.code === 'NOT_HOST') {
+        deactivateLocal(stateReply.error || 'Spielleitung wurde übernommen.', false);
+        return;
+      }
+      if (!stateReply?.ok || !stateReply.state) {
+        setFeedback(stateReply?.error || 'Spielstand nicht verfügbar.', true);
+        return;
+      }
+
+      const s = stateReply.state;
+      const pendingQuestions = Array.isArray(s.pendingQuestions) ? s.pendingQuestions : [];
+      const activePlayers = (s.players || []).filter((p) => p.connected && !p.paused);
+      const pendingRolls = activePlayers.filter((p) => p.pendingRoll);
+      const allActed = activePlayers.length > 0 && activePlayers.every((p) => p.pendingAction !== null);
+
+      let task = null;
+      if (pendingQuestions.length > 0) task = 'question';
+      else if (reason === 'rolls') task = pendingRolls.length === 0 ? 'rolls' : null;
+      else if (reason === 'actions') task = pendingRolls.length === 0 && allActed ? 'actions' : null;
+      else task = 'manual';
+
+      if (!task) {
+        setFeedback('Kein Spielleiter-Zug fällig.');
+        return;
+      }
+
+      setFeedback(task === 'question' ? 'Beantworte private Rückfrage …' : 'Spielleiter überlegt …');
+
+      const userText =
+        turnDirective(task, s) +
+        '\n\nAktueller Spielstand (JSON):\n' +
+        JSON.stringify(compactStateForPrompt(s));
+
+      let didMutate = false;
+      let nudged = false;
+      let toolCount = 0;
+
+      if (provider.format === 'anthropic') {
+        const anthropicTools = spec.tools.map((t) => ({
+          name: t.function.name,
+          description: t.function.description,
+          input_schema: t.function.parameters
+        }));
+        const messages = [{ role: 'user', content: userText }];
+        for (let step = 0; step < 8; step++) {
+          const data = await callAnthropicFormat({
+            url,
+            apiKey,
+            model,
+            system: spec.prompt,
+            messages,
+            tools: anthropicTools,
+            signal: abortCtrl.signal
+          });
+          const content = Array.isArray(data?.content) ? data.content : [];
+          messages.push({ role: 'assistant', content });
+          const uses = content.filter((b) => b?.type === 'tool_use');
+          if (!uses.length) {
+            if (!didMutate && !nudged && step === 0) {
+              nudged = true;
+              messages.push({
+                role: 'user',
+                content: 'Bitte führe deine Entscheidung über die bereitgestellten Werkzeuge aus (z. B. narrate, answer_question oder request_roll). Reiner Text erreicht die Spieler nicht.'
+              });
+              continue;
+            }
+            break;
+          }
+          const toolResults = [];
+          for (const use of uses) {
+            const reply = await execTool(use.name, use.input || {});
+            if (reply?.aborted) return;
+            toolCount++;
+            if (reply?.ok && use.name !== 'get_game_state') didMutate = true;
+            toolResults.push({
+              type: 'tool_result',
+              tool_use_id: use.id,
+              is_error: !reply?.ok,
+              content: JSON.stringify(reply?.ok ? reply.result : { error: reply?.error || 'Fehler' })
+            });
+          }
+          messages.push({ role: 'user', content: toolResults });
+        }
+      } else {
+        const messages = [
+          { role: 'system', content: spec.prompt },
+          { role: 'user', content: userText }
+        ];
+        for (let step = 0; step < 8; step++) {
+          const data = await callOpenAiFormat({
+            url,
+            providerId,
+            apiKey,
+            model,
+            messages,
+            tools: spec.tools,
+            signal: abortCtrl.signal
+          });
+          const choiceMsg = data?.choices?.[0]?.message;
+          if (!choiceMsg) break;
+          // Push verbatim so Gemini's extra_content.google.thought_signature stays intact.
+          messages.push(choiceMsg);
+          const calls = Array.isArray(choiceMsg.tool_calls) ? choiceMsg.tool_calls : [];
+          if (!calls.length) {
+            if (!didMutate && !nudged && step === 0) {
+              nudged = true;
+              messages.push({
+                role: 'user',
+                content: 'Bitte führe deine Entscheidung über die bereitgestellten Werkzeuge aus (z. B. narrate, answer_question oder request_roll). Reiner Text erreicht die Spieler nicht.'
+              });
+              continue;
+            }
+            break;
+          }
+          for (const tc of calls) {
+            const name = tc?.function?.name;
+            const parsedArgs = safeParseArgs(tc?.function?.arguments);
+            if (!parsedArgs) {
+              messages.push({
+                role: 'tool',
+                tool_call_id: tc.id,
+                content: JSON.stringify({ error: 'Ungültige JSON-Argumente.' })
+              });
+              continue;
+            }
+            const reply = await execTool(name, parsedArgs);
+            if (reply?.aborted) return;
+            toolCount++;
+            if (reply?.ok && name !== 'get_game_state') didMutate = true;
+            messages.push({
+              role: 'tool',
+              tool_call_id: tc.id,
+              content: JSON.stringify(reply?.ok ? reply.result : { error: reply?.error || 'Fehler' })
+            });
+          }
+        }
+      }
+
+      const when = new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+      setFeedback(
+        didMutate
+          ? `Zug ausgeführt (${when} · ${toolCount} Aktion${toolCount === 1 ? '' : 'en'}).`
+          : `Fertig (${when}) – keine Spieländerung.`
+      );
+    } catch (err) {
+      setFeedback(formatFetchError(err), true);
+    } finally {
+      abortCtrl = null;
+      running = false;
+      renderStatus();
+      if (queuedReason && active && !paused && autoRunEl.checked) {
+        const next = queuedReason;
+        queuedReason = null;
+        scheduleTurn(next, 500);
+      }
+    }
+  }
+
+  function maybeAutoTrigger(forceResetKey = false) {
+    if (!active || paused || !autoRunEl.checked || !gameState) return;
+    if (forceResetKey) lastAutoKey = '';
+    const party = (gameState.party || []).filter((p) => p.connected && !p.paused);
+    const pendingRolls = party.filter((p) => p.hasPendingRoll);
+    const nowRollIds = new Set(pendingRolls.map((p) => p.id));
+
+    const hadPendingRolls = prevPendingRollIds.size > 0;
+    prevPendingRollIds = nowRollIds;
+
+    if (hadPendingRolls && nowRollIds.size === 0 && party.length > 0) {
+      const key = `rolls:${gameState.activeSlot}:${gameState.round}:${gameState.narrationId || ''}`;
+      if (key !== lastAutoKey) {
+        lastAutoKey = key;
+        scheduleTurn('rolls');
+      }
+      return;
+    }
+
+    if (party.length > 0 && nowRollIds.size === 0 && party.every((p) => p.hasPendingAction)) {
+      const key = `actions:${gameState.activeSlot}:${gameState.round}:${gameState.narrationId || ''}:${party.map((p) => p.id).sort().join(',')}`;
+      if (key !== lastAutoKey) {
+        lastAutoKey = key;
+        scheduleTurn('actions');
+      }
+    }
+  }
+
+  async function loadSaves() {
+    if (!active || !leaseId) return;
+    savesListEl.replaceChildren();
+    const loading = document.createElement('p');
+    loading.textContent = 'Lade Spielstände …';
+    savesListEl.appendChild(loading);
+    try {
+      const reply = await socket.timeout(15000).emitWithAck('gm:saves', { leaseId });
+      if (reply?.code === 'NOT_HOST') return deactivateLocal(reply.error, false);
+      if (!reply?.ok) throw new Error(reply?.error || 'Fehler');
+      renderSaves(reply.slots || [], reply.activeSlot);
+    } catch (err) {
+      savesListEl.replaceChildren();
+      const p = document.createElement('p');
+      p.textContent = err?.message || 'Spielstände nicht verfügbar.';
+      savesListEl.appendChild(p);
+    }
+  }
+
+  function renderSaves(slots, activeSlot) {
+    savesListEl.replaceChildren();
+    if (!slots.length) {
+      const p = document.createElement('p');
+      p.textContent = 'Noch keine gespeicherten Spielstände.';
+      savesListEl.appendChild(p);
+      return;
+    }
+    for (const s of slots) {
+      const row = document.createElement('div');
+      row.className = 'gm-save-row';
+      const meta = document.createElement('div');
+      meta.className = 'gm-save-meta';
+      const title = document.createElement('strong');
+      title.textContent = s.slot + (s.slot === activeSlot ? ' (aktiv)' : '');
+      const sub = document.createElement('span');
+      const date = s.savedAt ? new Date(s.savedAt).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : '';
+      sub.textContent = `${s.campaignTitle || 'Abenteuer'} · ${s.heroCount ?? 0} Helden${date ? ' · ' + date : ''}`;
+      meta.append(title, sub);
+      row.appendChild(meta);
+      if (s.slot !== activeSlot) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn-secondary gm-inline-btn';
+        btn.textContent = 'Laden';
+        btn.onclick = () => loadSlot(s.slot);
+        row.appendChild(btn);
+      }
+      savesListEl.appendChild(row);
+    }
+  }
+
+  async function saveSlot() {
+    const name = saveNameEl.value.trim();
+    if (!name || !active || !leaseId) return;
+    saveBtn.disabled = true;
+    try {
+      const reply = await socket.timeout(15000).emitWithAck('gm:save_slot', { leaseId, slot: name });
+      if (reply?.code === 'NOT_HOST') return deactivateLocal(reply.error, false);
+      if (!reply?.ok) return setFeedback(reply?.error || 'Speichern fehlgeschlagen.', true);
+      saveNameEl.value = '';
+      renderSaves(reply.slots || [], reply.activeSlot);
+      setFeedback(`Spielstand „${reply.slot}“ gespeichert.`);
+    } catch {
+      setFeedback('Speichern fehlgeschlagen.', true);
+    } finally {
+      saveBtn.disabled = false;
+    }
+  }
+
+  async function loadSlot(slot) {
+    if (!active || !leaseId) return;
+    if (!confirm(`Spielstand „${slot}“ wirklich laden? Ungespeicherter Fortschritt im aktiven Stand könnte verloren gehen.`)) return;
+    try {
+      const reply = await socket.timeout(15000).emitWithAck('gm:load_slot', { leaseId, slot });
+      if (reply?.code === 'NOT_HOST') return deactivateLocal(reply.error, false);
+      if (!reply?.ok) return setFeedback(reply?.error || 'Laden fehlgeschlagen.', true);
+      lastAutoKey = '';
+      if (reply.heroMissing) {
+        deactivateLocal(`Spielstand „${reply.slot}“ geladen. Dein Held ist darin nicht enthalten – bitte neu beitreten.`, false);
+        return;
+      }
+      renderSaves(reply.slots || [], reply.activeSlot);
+      setFeedback(`Spielstand „${reply.slot}“ geladen.`);
+    } catch {
+      setFeedback('Laden fehlgeschlagen.', true);
+    }
+  }
+
+  saveBtn.addEventListener('click', saveSlot);
+  saveNameEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      saveSlot();
+    }
+  });
+
+  socket.on('gm:wakeup', ({ reason } = {}) => {
+    if (reason === 'question' && active && !paused && autoRunEl.checked) {
+      scheduleTurn('question', 400);
+    }
+  });
+
+  socket.on('gm:revoked', ({ by } = {}) => {
+    const msg = `${by || 'Ein anderer Spieler'} hat die Spielleitung übernommen.`;
+    deactivateLocal(msg, false);
+    toast?.({ icon: '🤖', title: 'Spielleitung übergeben', message: msg });
+  });
+
+  socket.on('connect', () => {
+    if (sessionStorage.getItem(KEYS.active) === '1' && !active) {
+      resumeAttempted = false;
+    }
+  });
+
+  function update(game) {
+    gameState = game;
+    if (active && game?.gmHost && game.gmHost.playerId !== game.player?.id) {
+      deactivateLocal(`${game.gmHost.name} hat die Spielleitung übernommen.`, false);
+    }
+    if (!resumeAttempted && !active && game?.player?.id && sessionStorage.getItem(KEYS.active) === '1') {
+      resumeAttempted = true;
+      const p = PROVIDERS[providerEl.value];
+      if (getStoredKey() || p?.keyOptional) {
+        claimHost({ silent: true });
+      }
+    }
+    renderStatus();
+    maybeAutoTrigger();
+  }
+
+  function stop() {
+    deactivateLocal('');
+  }
+
+  initForm();
+
+  return { update, stop, onOpen };
+};

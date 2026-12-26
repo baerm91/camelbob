@@ -227,9 +227,12 @@ window.createPhonePlay = function(socket, toast, showTurn) {
       const response = await fetch('/api/forget-room',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
       if (!response.ok) throw new Error();
       for (const k of Object.keys(localStorage)) {
-        if (k.startsWith('dnd_key_') || ['dnd_lite_player_id','dnd_room_pin','dnd_gm_secret',deviceKey,pushed].includes(k)) localStorage.removeItem(k);
+        if (k.startsWith('dnd_key_') || ['dnd_lite_player_id','dnd_room_pin','dnd_gm_secret','camelbob.gm.savedKey','camelbob.gm.config',deviceKey,pushed].includes(k)) localStorage.removeItem(k);
       }
       sessionStorage.removeItem('dnd_room_pin');
+      sessionStorage.removeItem('camelbob.gm.sessionKey');
+      sessionStorage.removeItem('camelbob.gm.leaseId');
+      sessionStorage.removeItem('camelbob.gm.active');
       socket.disconnect();
       location.replace('/play');
     } catch { toast({message:'Abmelden fehlgeschlagen. Bitte erneut versuchen.'}); }
@@ -247,7 +250,9 @@ window.createPhonePlay = function(socket, toast, showTurn) {
     const names = list => list.map(p => p.id === game.player.id ? 'Du' : p.name).join(', ');
     el('turn-status').textContent = !active.length ? 'Niemand ist gerade aktiv.' :
       rollers.length ? 'Würfelprobe offen · ' + names(rollers) :
-      waiting.length ? 'Am Zug · ' + names(waiting) : 'Alle bereit · Die Spielleitung ist dran.';
+      waiting.length ? 'Am Zug · ' + names(waiting) :
+      game.gmHost ? 'Alle bereit · Spielleitung (' + game.gmHost.name + (game.gmHost.online ? '' : ', offline') + ') ist dran.' :
+      'Alle bereit · Die Spielleitung ist dran.';
     const changed = !same || previous.narrationId !== game.narrationId;
     if (changed || previous.recapVersion !== game.recapVersion) {
       stop();

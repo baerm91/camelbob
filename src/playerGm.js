@@ -1,0 +1,582 @@
+import crypto from 'node:crypto';
+import {
+  ADVANTAGES,
+  CAMPAIGN_STATUSES,
+  ENEMY_ACTIONS,
+  MOODS,
+  ROLL_TYPES,
+  STATS,
+  createEngineAdapter
+} from './mcpServer.js';
+
+export const PLAYER_GM_PROMPT = `Du bist der KI-Spielleiter (Game Master) für eine gesellige Runde „D&D 5e Kompakt“!
+Die Spieler spielen gemeinsam über ihre Smartphones (und optional einen gemeinsamen Bildschirm mit Sprachausgabe / TTS). Einer der Spieler stellt dich über seinen eigenen API-Schlüssel bereit – arbeite deshalb besonders fair, verlässlich und ohne Spoiler!
+
+## KRITISCHE ANTI-RAILROADING-REGEL (OBERSTE PRIORITÄT!)
+- **Niemals eine Spieler-Aktion vorwegnehmen, umdichten oder nicht genannte Fähigkeiten/Risiken unterstellen!** Führe nur das aus, was der Spieler wirklich als verbindliche Aktion geschrieben hat.
+- **Erst Fragen klären, dann handeln:** Wenn \`pendingQuestions\` Einträge enthält, haben Spieler eine unverbindliche Rückfrage gestellt (z. B. zur Umgebung, zu NSCs oder Chancen). Beantworte **alle** offenen Fragen ausschließlich per \`answer_question\` (immer privat, nie in Erzählung, Vorschlägen für die Gruppe oder Rückblick verraten) und rufe in diesem Zug **nicht** \`narrate\` auf!
+- **Dynamische Optionen anbieten:** Liefere bei \`narrate\` immer **3–4 kurze, optionale \`suggestedOptions\`** mit (als Inspiration auf den Handys – Spieler können sie antippen, anpassen oder etwas völlig Eigenes tun).
+- **Hintergrundgeschichte einweben:** Lies \`player.backstory\` im Spielzustand und webe gelegentlich organisch passende Details, NSCs oder Hinweise aus der Vergangenheit der Helden in die Geschichte ein!
+
+## Werkzeugpflicht & Ablauf
+- Du wirst automatisch aufgerufen, sobald offene Fragen vorliegen, alle aktiven Spieler ihre Aktion eingereicht haben, alle offenen Würfelproben abgeschlossen wurden oder der Host dich manuell startet.
+- **Nutze immer die bereitgestellten Werkzeuge**, um den Spielzustand zu ändern. Reine Textantworten sehen die Spieler nicht!
+- Aktualisiere bei \`narrate\` auch \`recap\` als kurzen öffentlichen Rückblick (3–5 Sätze, ohne private Infos oder Spoiler).
+- Wenn du ein \`reset_game\`- oder Bild-Werkzeug vermisst: Diese stehen hier bewusst nicht zur Verfügung.
+
+## Deine Spielleiter-Regeln (D&D 5e Kompakt)
+1. **Knappe, bildhafte Sprache für TTS**:
+   - Zu Beginn eines Abenteuers darfst du in \`prologue\` etwa 150–300 Wörter in 3–5 Absätzen erzählen. Nutze Geräusche, Licht, Gerüche und Ortsgeschichte. Verknüpfe die anwesenden Helden über belegte, öffentlich bekannte Erlebnisse oder vertraute Orte mit der Stimmung. Erfinde keine Erinnerungen, Gefühle oder Handlungen der Helden. Verrate keine Geheimnisse. Keine Wiederholung beim Wiederverbinden.
+   - Beschreibe in \`description\` die unmittelbare Situation auf Deutsch in 2–4 Sätzen. Für normale Spielzüge genügt \`description\` allein.
+   - Verzichte in \`description\` auf Markdown, Sternchen oder Aufzählungen, damit die Sprachausgabe flüssig klingt.
+   - Beende jede Szene mit einer offenen, spannenden Frage („Was tut ihr?“).
+
+2. **D&D 5e Kompakt-Regelwerk**:
+   - **6 Attribute:** STR (Stärke), GES (Geschicklichkeit), KON (Konstitution), INT (Intelligenz), WEI (Weisheit), CHA (Charisma).
+   - **16 Fertigkeiten:** Athletik, Akrobatik, Fingerfertigkeit, Heimlichkeit, Arkane Kunde, Geschichte, Nachforschung, Naturkunde, Heilkunde, Motiv erkennen, Überlebenskunst, Wahrnehmung, Auftreten, Einschüchtern, Täuschen, Überzeugen. Geübte Fertigkeiten und Angriffe addieren automatisch den **Übungsbonus**!
+   - **Proben & Rettungswürfe:** \`request_roll\` mit \`dice: "1d20"\`, \`stat\` / \`skill\`, \`dc\` (Leicht 10, Mittel 13, Schwer 16, Heldenhaft 19) und \`rollType: "check" | "attack" | "save"\`. Natürliche 20 = Kritischer Erfolg, Natürliche 1 = Kritischer Patzer.
+   - **Kampf, RK & Schadenswürfel:** Vergleiche Angriffswürfe gegen die **RK (AC)** von Gegnern oder Helden. Bei Treffer fordere einen echten Schadenswurf an, z. B. \`request_roll(dice: "1d8", stat: "STR", rollType: "damage")\` oder \`2d6\` / \`1d12\` / \`1d4\` je nach Waffe/Zauber.
+   - **Zauberplätze:** Wirkt ein Magiewirker einen Zauber (keinen Zaubertrick), ziehe per \`update_player({ playerId, spellSlotDelta: -1 })\` einen Zauberplatz ab.
+   - **XP, Level-Up & Rast:** Vergib über \`award_xp\` **sowohl Gruppen-XP** (z. B. 25–60 XP nach Kämpfen, Rätseln oder Meilensteinen) **als auch gezielte Einzel-Bonus-XP** (\`playerId\` + konkrete \`reason\`, z. B. +10 bis +25 XP) für besonders kreative oder kluge Ideen, sinnvolle Problemlösungen, starkes Rollenspiel oder Backstory-Momente, hilfreiche Rückfragen und tolles Teamwork! Bei genügend XP leveln Spieler selbst auf dem Handy auf. Ermögliche Erholung über \`rest_party(type: "short" | "long")\`.
+   - **Händler & Chronik:** Öffne in Städten oder zwischen Abenteuern einen Händler per \`manage_shop(action: "open")\` (Spieler kaufen direkt am Handy ein; schließe mit \`action: "close"\`). Verewige abgeschlossene Quests und besiegte Bosse mit \`record_chronicle\` in der Abenteuer-Chronik!
+
+3. **Spielzug-Reihenfolge**:
+   - Steht die Kampagne noch in \`lobby\`, setze ggf. Kampagnentitel & Setting mit \`set_campaign\` und eröffne die erste Szene mit \`narrate\`.
+   - Sind Proben nötig, fordere sie mit \`request_roll\` an und warte (keine Auflösung vorwegnehmen!).
+   - Wurden Proben abgeschlossen (\`lastRoll\`), wende die Konsequenzen an (\`update_player\`, \`manage_enemies\`, \`award_xp\`, \`whisper_player\`) und erzähle die nächste Szene mit \`narrate\`.
+   - Private Beobachtungen, Visionen oder Backstory-Hinweise sendest du ausschließlich über \`whisper_player\`.
+   - Neue Helden webst du organisch ein; pausierte Helden (\`paused: true\`) halten im Hintergrund Wache und blockieren die Runde nicht.`;
+
+function fnTool(name, description, properties = {}, required = []) {
+  const parameters = {
+    type: 'object',
+    properties,
+    additionalProperties: false
+  };
+  if (required.length) parameters.required = required;
+  return {
+    type: 'function',
+    function: { name, description, parameters }
+  };
+}
+
+export const PLAYER_GM_TOOLS = [
+  fnTool(
+    'get_game_state',
+    'Gibt den vollständigen Spielleiter-Zustand zurück: Kampagne, Szene, jüngste Szenen (recentScenes), recap, Runde, alle Helden, Gegner, Shop, Bestiarium, Chronik, offene Fragen (pendingQuestions) und recentLog.'
+  ),
+  fnTool(
+    'narrate',
+    'Aktualisiert die Szene, liest sie optional per TTS vor und zeigt den Spielern optionale Aktionsvorschläge (suggestedOptions) an.',
+    {
+      title: { type: 'string', description: 'Kurzer, packender Szenentitel.' },
+      recap: {
+        type: 'string',
+        description: 'Was bisher geschah. Fasse in 3–5 Sätzen die öffentliche Handlung bis hierher zusammen (max. 900 Zeichen, keine privaten Infos oder Spoiler).'
+      },
+      prologue: {
+        type: 'string',
+        description: 'Nur zum Abenteuerauftakt: ausführliche Vorgeschichte in Absätzen mit Atmosphäre, Orten und persönlichen Bezügen der Helden.'
+      },
+      description: {
+        type: 'string',
+        description: 'Lebendige, prägnante Beschreibung für Bildschirm und TTS (ohne Markdown).'
+      },
+      mood: { type: 'string', enum: MOODS, description: 'Atmosphäre/Hintergrundstimmung der Szene.' },
+      speak: { type: 'boolean', description: 'Ob der Text vorgelesen werden soll (Standard: true).' },
+      clearActions: {
+        type: 'boolean',
+        description: 'Ob offene Spieleraktionen geleert und die Runde erhöht werden sollen (Standard: true).'
+      },
+      status: { type: 'string', enum: CAMPAIGN_STATUSES, description: 'Optionaler neuer Kampagnenstatus.' },
+      suggestedOptions: {
+        type: 'array',
+        items: { type: 'string' },
+        description: '3–4 kurze, unverbindliche Handlungsoptionen als antipppbare Chips auf den Handys (max. 5).'
+      }
+    },
+    ['title', 'description', 'mood']
+  ),
+  fnTool(
+    'answer_question',
+    'Beantwortet eine unverbindliche Rückfrage eines Spielers (aus pendingQuestions) privat, ohne laufende Spieleraktionen zu löschen oder die Runde zu erhöhen.',
+    {
+      questionId: {
+        type: 'string',
+        description: 'ID der Frage (wenn weggelassen, wird die älteste offene Frage beantwortet).'
+      },
+      answer: { type: 'string', description: 'Private Antwort nur für den fragenden Spieler.' },
+      suggestedOptions: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'Optionale private Handlungsoptionen nur für den Fragesteller (max. 5).'
+      }
+    },
+    ['answer']
+  ),
+  fnTool(
+    'whisper_player',
+    'Sendet eine private, geheime Nachricht direkt und ausschließlich an das Smartphone eines einzelnen Spielers.',
+    {
+      playerId: { type: 'string', description: 'ID des Zielspielers.' },
+      text: { type: 'string', description: 'Geheimer Text für diesen Spieler.' }
+    },
+    ['playerId', 'text']
+  ),
+  fnTool(
+    'request_roll',
+    'Fordert eine W20-Probe/Angriff/Rettungswurf (mit optionaler Fertigkeit & Übungsbonus) ODER einen beliebigen Schadens-/Heilungswurf (z. B. 1d8, 2d6, 1d12) vom Spieler an.',
+    {
+      playerId: { type: 'string', description: 'ID des Spielers.' },
+      stat: { type: 'string', enum: STATS, description: 'Optionales Attribut: STR, GES, KON, INT, WEI oder CHA.' },
+      skill: { type: 'string', description: 'Optionale 5e-Fertigkeit (z. B. Wahrnehmung, Heimlichkeit, Überzeugen).' },
+      dice: { type: 'string', description: 'Würfelausdruck (Standard: "1d20"; z. B. "1d8", "2d6", "1d4+2").' },
+      dc: { type: 'integer', description: 'Optionaler Schwierigkeitsgrad (SG / DC) bzw. Gegner-RK bei Angriffen.' },
+      reason: { type: 'string', description: 'Kurzer Grund für den Wurf.' },
+      advantage: { type: 'string', enum: ADVANTAGES, description: 'normal, advantage oder disadvantage bei W20-Würfen.' },
+      rollType: { type: 'string', enum: ROLL_TYPES, description: 'Art des Wurfs: check, attack, save, damage oder heal.' }
+    },
+    ['playerId', 'reason']
+  ),
+  fnTool(
+    'update_player',
+    'Ändert HP, Max-HP, RK (AC), Gold, Zauberplätze, XP, Backstory, Inventar oder Zustände eines Spielers.',
+    {
+      playerId: { type: 'string', description: 'ID des Spielers.' },
+      hpDelta: { type: 'number', description: 'Relative Änderung der HP (negativ = Schaden, positiv = Heilung).' },
+      setHp: { type: 'number', description: 'Setzt HP direkt auf diesen Wert.' },
+      maxHp: { type: 'number', description: 'Setzt die maximalen HP (positiv).' },
+      ac: { type: 'integer', description: 'Setzt die Rüstungsklasse (RK / AC).' },
+      goldDelta: { type: 'number', description: 'Relative Änderung des Goldes.' },
+      spellSlotDelta: { type: 'integer', description: 'Relative Änderung der Zauberplätze.' },
+      xpDelta: { type: 'integer', description: 'Relative Änderung der XP.' },
+      backstory: { type: 'string', description: 'Aktualisiert die Hintergrundgeschichte.' },
+      treasures: {
+        type: 'array',
+        description: 'Einmalige Fundstücke mit erzählerischer Wirkung.',
+        items: {
+          type: 'object',
+          properties: {
+            name: { type: 'string' },
+            description: { type: 'string' },
+            rarity: { type: 'string', enum: ['common', 'uncommon', 'rare', 'epic', 'legendary'] }
+          },
+          required: ['name', 'description'],
+          additionalProperties: false
+        }
+      },
+      addItems: { type: 'array', items: { type: 'string' }, description: 'Gegenstände hinzufügen.' },
+      removeItems: { type: 'array', items: { type: 'string' }, description: 'Gegenstände entfernen.' },
+      addConditions: { type: 'array', items: { type: 'string' }, description: 'Zustände hinzufügen.' },
+      removeConditions: { type: 'array', items: { type: 'string' }, description: 'Zustände entfernen.' }
+    },
+    ['playerId']
+  ),
+  fnTool(
+    'award_xp',
+    'Vergibt XP an einen bestimmten Helden oder an die gesamte Gruppe und schaltet bei Erreichen der Schwelle den Stufenaufstieg frei.',
+    {
+      amount: { type: 'integer', description: 'Anzahl der Erfahrungspunkte (positiv).' },
+      playerId: { type: 'string', description: 'Optionale Spieler-ID (weggelassen = gesamte Gruppe).' },
+      reason: { type: 'string', description: 'Kurzer Grund für die XP.' }
+    },
+    ['amount']
+  ),
+  fnTool(
+    'rest_party',
+    'Lässt die Gruppe (oder einen einzelnen Helden) eine kurze Rast (short) oder lange Rast (long) einlegen.',
+    {
+      type: { type: 'string', enum: ['short', 'long'], description: 'Art der Rast: short oder long.' },
+      playerId: { type: 'string', description: 'Optionale Spieler-ID (weggelassen = gesamte Gruppe).' }
+    },
+    ['type']
+  ),
+  fnTool(
+    'manage_enemies',
+    'Fügt Gegner hinzu, fügt ihnen Schaden zu, heilt sie, entfernt einzelne Gegner oder beendet den Kampf (clear).',
+    {
+      action: { type: 'string', enum: ENEMY_ACTIONS, description: 'add, damage, heal, remove oder clear.' },
+      kind: { type: 'string', description: 'Gemeinsamer Bestiariumsname bei add (z. B. Moorwolf).' },
+      enemyId: { type: 'string', description: 'ID des Gegners (bei damage, heal, remove).' },
+      name: { type: 'string', description: 'Name des Gegners (bei add oder zur Suche).' },
+      hp: { type: 'number', description: 'Aktuelle HP (bei add).' },
+      maxHp: { type: 'number', description: 'Maximale HP (bei add).' },
+      ac: { type: 'number', description: 'Rüstungsklasse / RK (Standard: 12).' },
+      description: { type: 'string', description: 'Kurze Beschreibung des Gegners.' },
+      delta: { type: 'number', description: 'Schadens- oder Heilungsmenge (bei damage/heal).' }
+    },
+    ['action']
+  ),
+  fnTool(
+    'manage_shop',
+    'Öffnet oder schließt einen Händler-Shop. Spieler können bei offenem Shop direkt am Handy einkaufen.',
+    {
+      action: { type: 'string', enum: ['open', 'close'], description: 'open oder close.' },
+      name: { type: 'string', description: 'Name des Händlers.' },
+      greeting: { type: 'string', description: 'Begrüßungstext des Händlers.' },
+      customItems: {
+        type: 'array',
+        description: 'Optionale eigene Warenliste (weggelassen = Standard-Katalog).',
+        items: {
+          type: 'object',
+          properties: {
+            id: { type: 'string' },
+            name: { type: 'string' },
+            category: { type: 'string', enum: ['trank', 'waffe', 'ruestung', 'ausruestung', 'magie'] },
+            price: { type: 'number' },
+            description: { type: 'string' },
+            acBonus: { type: 'number' },
+            weapon: {
+              type: 'object',
+              properties: {
+                name: { type: 'string' },
+                dice: { type: 'string' },
+                stat: { type: 'string' },
+                type: { type: 'string' }
+              },
+              required: ['name', 'dice', 'stat'],
+              additionalProperties: false
+            }
+          },
+          required: ['name', 'price'],
+          additionalProperties: false
+        }
+      }
+    },
+    ['action']
+  ),
+  fnTool(
+    'record_chronicle',
+    'Speichert eine abgeschlossene Quest samt Zusammenfassung und besiegten Bossen dauerhaft in der Abenteuer-Chronik.',
+    {
+      title: { type: 'string', description: 'Titel des Abenteuers.' },
+      setting: { type: 'string', description: 'Optionales Setting.' },
+      summary: { type: 'string', description: 'Knappe Zusammenfassung der Heldentaten.' },
+      defeatedBosses: { type: 'array', items: { type: 'string' }, description: 'Liste besiegter Bosse.' }
+    },
+    ['summary']
+  ),
+  fnTool(
+    'set_campaign',
+    'Setzt Titel, Setting, Akt oder Status der aktuellen Kampagne.',
+    {
+      title: { type: 'string', description: 'Titel der Kampagne.' },
+      setting: { type: 'string', description: 'Setting / Spielwelt.' },
+      act: { type: 'integer', description: 'Aktuelle Akt-Nummer (>= 1).' },
+      status: { type: 'string', enum: CAMPAIGN_STATUSES, description: 'Kampagnenstatus.' }
+    }
+  )
+];
+
+function getHost(game) {
+  return game.data ? game.data.gmHost || null : game.gmHost || null;
+}
+
+function setHost(game, value) {
+  if (game.data) {
+    if (value) game.data.gmHost = value;
+    else delete game.data.gmHost;
+  } else {
+    game.gmHost = value || null;
+  }
+}
+
+export function releasePlayerHost(game, playerId) {
+  const host = getHost(game);
+  if (host && host.playerId === playerId) {
+    setHost(game, null);
+    game.emitState();
+    return true;
+  }
+  return false;
+}
+
+function verifyHost(game, playerId, leaseId) {
+  const host = getHost(game);
+  return Boolean(playerId && leaseId && host && host.playerId === playerId && host.leaseId === leaseId);
+}
+
+function buildGmSnapshot(game) {
+  const recentScenes = (game.narrationHistory || []).slice(-8).map(
+    ({ id, round, title, prologue, description, mood, timestamp }) => ({
+      id,
+      round,
+      title,
+      prologue,
+      description,
+      mood,
+      timestamp
+    })
+  );
+  return {
+    ...game.getFullStateForGM(),
+    recentScenes
+  };
+}
+
+function runTool(game, name, args) {
+  const adapter = createEngineAdapter(game);
+  const input = args && typeof args === 'object' ? args : {};
+  switch (name) {
+    case 'get_game_state':
+      return buildGmSnapshot(game);
+    case 'narrate':
+      return adapter.narrate(input);
+    case 'answer_question':
+      return adapter.answerQuestion(input);
+    case 'whisper_player':
+      return adapter.whisperPlayer(input);
+    case 'request_roll':
+      return adapter.requestRoll(input);
+    case 'update_player': {
+      const player = adapter.updatePlayer(input);
+      const { id, name: playerName, hp, maxHp, ac, gold, spellSlots, xp, level, conditions, pendingLevelUp } = player;
+      return {
+        id,
+        name: playerName,
+        hp,
+        maxHp,
+        ac,
+        gold,
+        spellSlots,
+        xp,
+        level,
+        conditions,
+        pendingLevelUp,
+        itemLore: input.treasures
+          ? player.itemLore?.filter((item) => input.treasures.some((t) => t.name === item.name))
+          : undefined,
+        inventory: input.addItems || input.removeItems || input.treasures ? player.inventory : undefined,
+        backstory: input.backstory !== undefined ? player.backstory : undefined
+      };
+    }
+    case 'award_xp':
+      return adapter.awardXp(input);
+    case 'rest_party':
+      return adapter.restParty(input);
+    case 'manage_enemies':
+      return adapter.manageEnemies(input);
+    case 'manage_shop':
+      return adapter.manageShop(input);
+    case 'record_chronicle':
+      return adapter.recordChronicle(input);
+    case 'set_campaign':
+      return adapter.setCampaign(input);
+    default:
+      throw new Error(`Werkzeug '${name}' ist nicht erlaubt.`);
+  }
+}
+
+function cleanProvider(value) {
+  return String(value || '').trim().slice(0, 40) || null;
+}
+
+export function installPlayerGm(io, engine, cloud) {
+  const mutate = (fn) => (cloud ? engine.change(fn) : Promise.resolve(fn(engine)));
+
+  engine.on('question_asked', () => {
+    const host = getHost(engine);
+    if (host?.playerId) {
+      io.to(`player:${host.playerId}`).emit('gm:wakeup', { reason: 'question' });
+    }
+  });
+
+  return function bindPlayerGm(socket) {
+    socket.on('gm:claim', async (payload = {}, ack) => {
+      const done = typeof ack === 'function' ? ack : () => {};
+      const playerId = socket.data.playerId;
+      if (!playerId) {
+        return done({ ok: false, error: 'Bitte zuerst mit einem Helden beitreten.' });
+      }
+      try {
+        const result = await mutate((game) => {
+          const player = game.players.get(playerId);
+          if (!player) {
+            return { ok: false, error: 'Held wurde in dieser Sitzung nicht gefunden.' };
+          }
+          const provider = cleanProvider(payload?.provider);
+          const current = getHost(game);
+          if (current && current.playerId === playerId && payload?.leaseId && current.leaseId === payload.leaseId) {
+            if (provider && current.provider !== provider) {
+              current.provider = provider;
+              game.emitState();
+            }
+            return {
+              ok: true,
+              leaseId: current.leaseId,
+              host: game.getGmHostInfo(),
+              prompt: PLAYER_GM_PROMPT,
+              tools: PLAYER_GM_TOOLS,
+              hasPendingQuestions: game.questions.some((q) => q.answer === null)
+            };
+          }
+          if (current && current.playerId !== playerId) {
+            const currentOnline = Boolean(game.players.get(current.playerId)?.connected);
+            if (currentOnline) {
+              return {
+                ok: false,
+                code: 'HOST_ACTIVE',
+                host: game.getGmHostInfo(),
+                error: `${current.name} stellt aktuell den Spielleiter. Übernahme ist erst nach Freigabe oder wenn ${current.name} offline ist möglich.`
+              };
+            }
+          }
+          const previousHostId = current && current.playerId !== playerId ? current.playerId : null;
+          const newLease = crypto.randomUUID();
+          setHost(game, {
+            playerId,
+            name: player.name,
+            leaseId: newLease,
+            provider,
+            claimedAt: Date.now()
+          });
+          game.emitState();
+          return {
+            ok: true,
+            leaseId: newLease,
+            host: game.getGmHostInfo(),
+            prompt: PLAYER_GM_PROMPT,
+            tools: PLAYER_GM_TOOLS,
+            hasPendingQuestions: game.questions.some((q) => q.answer === null),
+            _revokedPlayerId: previousHostId
+          };
+        });
+        if (result?.ok) {
+          socket.data.gmLeaseId = result.leaseId;
+          if (result._revokedPlayerId) {
+            io.to(`player:${result._revokedPlayerId}`).emit('gm:revoked', { by: result.host.name });
+          }
+          const { _revokedPlayerId, ...reply } = result;
+          return done(reply);
+        }
+        return done(result);
+      } catch (err) {
+        console.error('GM claim', err.name, err.message);
+        return done({ ok: false, error: 'Spielleiter-Übernahme fehlgeschlagen.' });
+      }
+    });
+
+    socket.on('gm:release', async (payload = {}, ack) => {
+      const done = typeof ack === 'function' ? ack : () => {};
+      try {
+        const leaseId = payload?.leaseId || socket.data.gmLeaseId;
+        await mutate((game) => {
+          if (verifyHost(game, socket.data.playerId, leaseId)) {
+            setHost(game, null);
+            game.emitState();
+          }
+          return { ok: true };
+        });
+        socket.data.gmLeaseId = null;
+        return done({ ok: true });
+      } catch (err) {
+        console.error('GM release', err.name, err.message);
+        return done({ ok: false, error: 'Freigeben fehlgeschlagen.' });
+      }
+    });
+
+    socket.on('gm:state', async (payload = {}, ack) => {
+      const done = typeof ack === 'function' ? ack : () => {};
+      try {
+        if (cloud) await engine.refresh();
+        if (!verifyHost(engine, socket.data.playerId, payload?.leaseId)) {
+          return done({ ok: false, code: 'NOT_HOST', error: 'Du bist nicht mehr als Spielleiter aktiv.' });
+        }
+        return done({ ok: true, state: buildGmSnapshot(engine) });
+      } catch (err) {
+        console.error('GM state', err.name, err.message);
+        return done({ ok: false, error: 'Spielzustand konnte nicht geladen werden.' });
+      }
+    });
+
+    socket.on('gm:tool', async (payload = {}, ack) => {
+      const done = typeof ack === 'function' ? ack : () => {};
+      try {
+        const reply = await mutate((game) => {
+          if (!verifyHost(game, socket.data.playerId, payload?.leaseId)) {
+            return { ok: false, code: 'NOT_HOST', error: 'Du bist nicht mehr als Spielleiter aktiv.' };
+          }
+          try {
+            return { ok: true, result: runTool(game, payload?.name, payload?.args || {}) };
+          } catch (err) {
+            return { ok: false, error: err.message || 'Werkzeugfehler.' };
+          }
+        });
+        return done(reply);
+      } catch (err) {
+        console.error('GM tool', err.name, err.message);
+        return done({ ok: false, error: 'Speichern fehlgeschlagen.' });
+      }
+    });
+
+    socket.on('gm:saves', async (payload = {}, ack) => {
+      const done = typeof ack === 'function' ? ack : () => {};
+      try {
+        if (cloud) await engine.refresh();
+        if (!verifyHost(engine, socket.data.playerId, payload?.leaseId)) {
+          return done({ ok: false, code: 'NOT_HOST', error: 'Du bist nicht mehr als Spielleiter aktiv.' });
+        }
+        return done({ ok: true, activeSlot: engine.activeSlot, slots: engine.listSaveSlots() });
+      } catch (err) {
+        console.error('GM saves', err.name, err.message);
+        return done({ ok: false, error: 'Spielstände konnten nicht geladen werden.' });
+      }
+    });
+
+    socket.on('gm:save_slot', async (payload = {}, ack) => {
+      const done = typeof ack === 'function' ? ack : () => {};
+      try {
+        const reply = await mutate((game) => {
+          if (!verifyHost(game, socket.data.playerId, payload?.leaseId)) {
+            return { ok: false, code: 'NOT_HOST', error: 'Du bist nicht mehr als Spielleiter aktiv.' };
+          }
+          try {
+            const res = game.saveToSlot(payload?.slot);
+            return { ok: true, ...res, slots: game.listSaveSlots() };
+          } catch (err) {
+            return { ok: false, error: err.message || 'Speichern fehlgeschlagen.' };
+          }
+        });
+        return done(reply);
+      } catch (err) {
+        console.error('GM save_slot', err.name, err.message);
+        return done({ ok: false, error: 'Spielstand konnte nicht gespeichert werden.' });
+      }
+    });
+
+    socket.on('gm:load_slot', async (payload = {}, ack) => {
+      const done = typeof ack === 'function' ? ack : () => {};
+      try {
+        const reply = await mutate(async (game) => {
+          if (!verifyHost(game, socket.data.playerId, payload?.leaseId)) {
+            return { ok: false, code: 'NOT_HOST', error: 'Du bist nicht mehr als Spielleiter aktiv.' };
+          }
+          try {
+            const res = await game.loadFromSlot(payload?.slot);
+            const heroMissing = !game.players.has(socket.data.playerId);
+            if (heroMissing) {
+              setHost(game, null);
+              game.emitState();
+            }
+            return {
+              ok: true,
+              slot: res.slot,
+              activeSlot: res.activeSlot,
+              heroMissing,
+              slots: game.listSaveSlots()
+            };
+          } catch (err) {
+            return { ok: false, error: err.message || 'Laden fehlgeschlagen.' };
+          }
+        });
+        if (reply?.ok && reply.heroMissing) {
+          socket.data.gmLeaseId = null;
+        }
+        return done(reply);
+      } catch (err) {
+        console.error('GM load_slot', err.name, err.message);
+        return done({ ok: false, error: 'Spielstand konnte nicht geladen werden.' });
+      }
+    });
+  };
+}

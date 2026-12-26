@@ -1,4 +1,5 @@
 import { installPush } from './push.js';
+import { installPlayerGm, releasePlayerHost } from './playerGm.js';
 import { mountArt } from './art.js';
 import { mountOAuth } from './oauth.js';
 import { CloudGame } from './cloudGame.js';
@@ -567,6 +568,7 @@ app.post(
 );
 
 const bindPush = installPush(app,engine,cloud);
+const bindPlayerGm = installPlayerGm(io, engine, cloud);
 // Socket.io handling
 io.on('connection', (socket) => {
   socket.on('screen:register', () => {
@@ -614,6 +616,7 @@ io.on('connection', (socket) => {
     catch { ack({error:'Verlauf konnte nicht geladen werden.'}); }
   });
   bindPush(socket,onPlayer);
+  bindPlayerGm(socket);
 
   onPlayer('player:join', (engine, payload, cb) => {
     try {
@@ -824,6 +827,7 @@ io.on('connection', (socket) => {
         return;
       }
       engine.leavePlayer(id);
+      releasePlayerHost(engine, id);
       for (const [device,d] of Object.entries(engine.data?.devices || {})) {
         if (d.hero === id && d.slot === engine.activeSlot) delete engine.data.devices[device];
       }

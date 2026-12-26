@@ -2061,6 +2061,17 @@ export class GameEngine extends EventEmitter {
     });
   }
 
+  getGmHostInfo() {
+    const host = this.data?.gmHost || this.gmHost || null;
+    if (!host) return null;
+    return {
+      playerId: host.playerId,
+      name: host.name,
+      provider: host.provider || null,
+      online: Boolean(this.players.get(host.playerId)?.connected)
+    };
+  }
+
   getPublicState() {
     const players = Array.from(this.players.values()).map((p) => ({
       id: p.id,
@@ -2106,6 +2117,7 @@ export class GameEngine extends EventEmitter {
       chronicle: this.chronicle,
       bestiary: this.bestiary,
       activeSlot: this.activeSlot,
+      gmHost: this.getGmHostInfo(),
       round: this.round,
       players,
       enemies: this.enemies,
@@ -2139,6 +2151,7 @@ export class GameEngine extends EventEmitter {
       chronicle: this.chronicle,
       bestiary: this.bestiary,
       activeSlot: this.activeSlot,
+      gmHost: this.getGmHostInfo(),
       round: this.round,
       enemies: this.enemies,
       questions,

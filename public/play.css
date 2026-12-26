@@ -2398,8 +2398,8 @@ p {
 .bottom-nav {
   flex-shrink: 0;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  padding: 6px 8px calc(8px + env(safe-area-inset-bottom));
+  grid-template-columns: repeat(5, 1fr);
+  padding: 6px 4px calc(8px + env(safe-area-inset-bottom));
   background: rgba(16, 20, 29, 0.98);
   border-top: 1px solid var(--border-subtle);
 }
@@ -2433,7 +2433,7 @@ p {
 }
 
 .nav-label {
-  font-size: 12px;
+  font-size: 11px;
 }
 
 .unread-badge {
