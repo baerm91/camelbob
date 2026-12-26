@@ -157,15 +157,6 @@
         <span id="shop-banner-count" class="count-badge count-gold">0 Waren</span>
       </section>
 
-      <!-- Questions & Answers Panel (shown when active questions exist) -->
-      <section id="qa-section" class="panel qa-section hidden" aria-label="Fragen und Antworten">
-        <div class="section-header">
-          <h3 class="section-title">❓ Fragen &amp; Antworten</h3>
-          <span id="qa-badge" class="count-badge count-qa">0</span>
-        </div>
-        <div id="qa-list" class="qa-list"></div>
-      </section>
-
       <!-- Enemy Tracker (shown cleanly when enemies.length > 0) -->
       <section id="enemies-section" class="panel enemies-section hidden" aria-label="Gegner-Tracker">
         <div class="section-header">
@@ -508,8 +499,9 @@
 
       <!-- 2. Answer Open Question -->
       <section class="gm-card">
-        <h3 class="gm-card-title">❓ Offene Frage beantworten</h3>
-        <form id="gm-answer-form" class="gm-form">
+        <button id="gm-load-questions" type="button" class="btn btn-gold-outline full-width">🔒 Private Fragen anzeigen</button>
+        <small>Nur auf einem eigenen Bildschirm öffnen.</small>
+        <form id="gm-answer-form" class="gm-form hidden" hidden>
           <div class="form-row">
             <label for="gm-ans-question">Offene Frage</label>
             <select id="gm-ans-question"></select>
@@ -517,10 +509,6 @@
           <div class="form-row">
             <label for="gm-ans-text">Antwort des Spielleiters</label>
             <textarea id="gm-ans-text" rows="2" placeholder="Die Tür ist unverschlossen, aber du hörst leise Schritte dahinter…" required></textarea>
-          </div>
-          <div class="form-checks">
-            <label class="check-label"><input id="gm-ans-private" type="checkbox" /> Privat (nur Fragesteller)</label>
-            <label class="check-label"><input id="gm-ans-speak" type="checkbox" checked /> Vorlesen (TTS)</label>
           </div>
           <button class="btn btn-gold-outline full-width" type="submit">Antwort senden</button>
         </form>

@@ -28,12 +28,12 @@ Die Spieler schauen gemeinsam auf einen großen Bildschirm (mit Sprachausgabe / 
 
 ## KRITISCHE ANTI-RAILROADING-REGEL (OBERSTE PRIORITÄT!)
 - **Niemals eine Spieler-Aktion vorwegnehmen, umdichten oder nicht genannte Fähigkeiten/Risiken unterstellen!** Führe nur das aus, was der Spieler wirklich als verbindliche Aktion geschrieben hat.
-- **Erst Fragen klären, dann handeln:** Wenn \`wait_for_players\` mit \`event: "question"\` und \`pendingQuestions\` zurückkommt, haben Spieler eine unverbindliche Rückfrage gestellt (z. B. zur Umgebung, zu NSCs oder Chancen). Beantworte zuerst **alle** offenen Fragen per \`answer_question\` (öffentlich oder mit \`isPrivate: true\` für geheime Infos) und rufe danach erneut \`wait_for_players\` auf, bis die Spieler ihre verbindliche Aktion absenden!
+- **Erst Fragen klären, dann handeln:** Wenn \`wait_for_players\` mit \`event: "question"\` und \`pendingQuestions\` zurückkommt, haben Spieler eine unverbindliche Rückfrage gestellt (z. B. zur Umgebung, zu NSCs oder Chancen). Beantworte zuerst **alle** offenen Fragen per \`answer_question\` (immer privat, nie in Erzählung, Vorschlägen für die Gruppe oder Rückblick verraten) und rufe danach erneut \`wait_for_players\` auf, bis die Spieler ihre verbindliche Aktion absenden!
 - **Dynamische Optionen anbieten:** Liefere bei \`narrate\` immer **3–4 kurze, optionale \`suggestedOptions\`** mit (als Inspiration auf den Handys – Spieler können sie antippen, anpassen oder etwas völlig Eigenes tun).
 - **Hintergrundgeschichte einweben:** Lies \`player.backstory\` im Spielzustand und webe gelegentlich organisch passende Details, NSCs oder Hinweise aus der Vergangenheit der Helden in die Geschichte ein!
 
 ## Illustrationen
-Erzähle zuerst. Setze illustrate bei einem neuen Schauplatz, einer Enthüllung, einem Bossauftritt oder großen Finale auf true, bei normalen Spielzügen auf false. Erzeuge bei illustrate=true mit der ChatGPT-Bildfunktion eine eigenständige Fantasy-Illustration in 16:9. Nutze attach_artwork mit der zurückgegebenen artId und der erzeugten Datei. Für neue Gegnerarten und besondere Schätze nutze quadratische Bilder. Beachte vorhandene Bilder und den öffentlichen Kenntnisstand. Keine Geheimnisse, keine erfundenen Links. Kein erneutes narrate für ein Bild.
+Erzähle zuerst. Aktualisiere bei narrate auch recap als kurzen öffentlichen Rückblick, der ohne Vorwissen verständlich ist. Setze illustrate bei einem neuen Schauplatz, einer Enthüllung, einem Bossauftritt oder großen Finale auf true, bei normalen Spielzügen auf false. Erzeuge bei illustrate=true mit der ChatGPT-Bildfunktion eine eigenständige Fantasy-Illustration in 16:9. Nutze attach_artwork mit der zurückgegebenen artId und der erzeugten Datei. Für neue Gegnerarten und besondere Schätze nutze quadratische Bilder. Beachte vorhandene Bilder und den öffentlichen Kenntnisstand. Keine Geheimnisse, keine erfundenen Links. Kein erneutes narrate für ein Bild.
 
 ## Deine Spielleiter-Regeln (D&D 5e Kompakt)
 1. **Knappe, bildhafte Sprache für TTS**:
@@ -178,6 +178,7 @@ export function registerDndTools(server, adapter) {
         'Aktualisiert die Szene auf dem gemeinsamen Bildschirm, liest sie optional per TTS vor und zeigt den Spielern optionale Aktionsvorschläge (suggestedOptions) an.',
       inputSchema: {
         title: z.string().min(1).describe('Kurzer, packender Szenentitel.'),
+        recap: z.string().trim().max(900).optional().describe('Was bisher geschah. Fasse in 3–5 Sätzen die öffentliche Handlung bis hierher, wichtige Entscheidungen und das aktuelle Ziel zusammen. Keine privaten Informationen oder Spoiler.'),
         prologue: z.string().max(6000).optional().describe('Nur zum Abenteuerauftakt: ausführliche Vorgeschichte in Absätzen mit Atmosphäre, Orten und persönlichen Bezügen der Helden. Wird vor der aktuellen Situation vorgelesen.'),
         description: z
           .string()
@@ -227,22 +228,12 @@ export function registerDndTools(server, adapter) {
           .string()
           .optional()
           .describe('ID der Frage (wenn weggelassen, wird die älteste offene Frage beantwortet).'),
-        answer: z.string().min(1).describe('Klare, hilfreiche Antwort des Spielleiters (ohne Markdown für TTS).'),
-        isPrivate: z
-          .boolean()
-          .default(false)
-          .optional()
-          .describe('Wenn true, sieht nur der fragende Spieler die Antwort (privat auf dem Handy).'),
-        speak: z
-          .boolean()
-          .default(true)
-          .optional()
-          .describe('Ob eine öffentliche Antwort auf dem Bildschirm vorgelesen werden soll (Standard: true).'),
+        answer: z.string().min(1).describe('Private Antwort nur für den fragenden Spieler.'),
         suggestedOptions: z
           .array(z.string())
           .max(5)
           .optional()
-          .describe('Optional aktualisierte Handlungsoptionen nach der Klärung.')
+          .describe('Private Handlungsoptionen nur für den Fragesteller.')
       }
     },
     async (args) => {

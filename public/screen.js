@@ -142,11 +142,6 @@
     changelogVersionSub: document.getElementById('changelog-version-sub'),
     changelogBody: document.getElementById('changelog-body'),
 
-    // Q&A Section
-    qaSection: document.getElementById('qa-section'),
-    qaBadge: document.getElementById('qa-badge'),
-    qaList: document.getElementById('qa-list'),
-
     // Enemies
     enemiesSection: document.getElementById('enemies-section'),
     enemiesCount: document.getElementById('enemies-count'),
@@ -229,8 +224,6 @@
     gmAnswerForm: document.getElementById('gm-answer-form'),
     gmAnsQuestion: document.getElementById('gm-ans-question'),
     gmAnsText: document.getElementById('gm-ans-text'),
-    gmAnsPrivate: document.getElementById('gm-ans-private'),
-    gmAnsSpeak: document.getElementById('gm-ans-speak'),
 
     gmRollForm: document.getElementById('gm-roll-form'),
     gmRollPlayer: document.getElementById('gm-roll-player'),
@@ -1124,7 +1117,6 @@
     renderShopBanner(state.shop);
     renderChronicle(state.chronicle);
     if (state.activeSlot) el.savesActiveBadge.textContent = state.activeSlot;
-    renderQuestions(state.questions || [], state.unansweredQuestionCount);
     window.renderBestiary(state.bestiary);
     renderEnemies(state.enemies || [],state.bestiary);
     renderParty(state.players || []);
@@ -1204,46 +1196,6 @@
       el.suggestedOptionsWrap.classList.add('hidden');
       el.suggestedOptionsList.innerHTML = '';
     }
-  }
-
-  function renderQuestions(questions, unansweredCount) {
-    const publicQuestions = (questions || []).filter((q) => !q.isPrivate);
-    if (!publicQuestions.length) {
-      el.qaSection.classList.add('hidden');
-      el.qaList.innerHTML = '';
-      return;
-    }
-
-    el.qaSection.classList.remove('hidden');
-    const openCount =
-      typeof unansweredCount === 'number'
-        ? unansweredCount
-        : publicQuestions.filter((q) => !q.answer).length;
-    el.qaBadge.textContent = openCount > 0 ? `${openCount} offen` : `${publicQuestions.length} beantwortet`;
-
-    // Show up to 5 most recent questions
-    const visible = publicQuestions.slice(0, 5);
-    el.qaList.innerHTML = visible
-      .map((q) => {
-        const isOpen = !q.answer;
-        return `
-          <div class="qa-item ${isOpen ? 'unanswered' : ''}">
-            <div class="qa-question-row">
-              <div>
-                <span class="qa-asker">${escapeHtml(q.playerIcon || '❓')} ${escapeHtml(q.playerName || 'Held')}:</span>
-                <span class="qa-question-text"> „${escapeHtml(q.text)}“</span>
-              </div>
-              <span class="qa-time">${formatTime(q.askedAt)}</span>
-            </div>
-            ${
-              isOpen
-                ? '<div class="qa-pending-tag">⏳ Wartet auf Antwort vom Spielleiter…</div>'
-                : `<div class="qa-answer-box">🗣️ ${escapeHtml(q.answer)}</div>`
-            }
-          </div>
-        `;
-      })
-      .join('');
   }
 
   function renderEnemies(enemies, bestiary=[]) {
@@ -1645,7 +1597,33 @@
     el.gmDrawerBackdrop.classList.remove('hidden');
   }
 
+  function hidePrivateQuestions() {
+    el.gmAnsQuestion.replaceChildren();
+    el.gmAnsText.value = '';
+    el.gmAnswerForm.hidden = true;
+    el.gmAnswerForm.classList.add('hidden');
+  }
+
+  async function loadPrivateQuestions() {
+    try {
+      const result = await fetch('/api/gm/questions',{headers:getGmHeaders(),cache:'no-store'});
+      if (!result.ok) throw new Error('Zugang der Spielleitung erforderlich.');
+      const questions = await result.json();
+      if (el.gmDrawer.classList.contains('hidden')) return;
+      const previous = el.gmAnsQuestion.value;
+      if (el.gmAnsText.value && !questions.some(q=>q.id===previous))
+        return showGmFeedback('Die Frage ist nicht mehr offen. Bitte den Entwurf prüfen.',true);
+      if (!questions.length) hidePrivateQuestions();
+      if (!questions.length) return showGmFeedback('Keine offenen Fragen.');
+      el.gmAnsQuestion.replaceChildren(...questions.map(q => new Option(q.playerName+' · '+q.text,q.id)));
+      if (questions.some(q=>q.id===previous)) el.gmAnsQuestion.value = previous;
+      el.gmAnswerForm.hidden = false;
+      el.gmAnswerForm.classList.remove('hidden');
+    } catch (e) { showGmFeedback(e.message,true); }
+  }
+
   function closeGmDrawer() {
+    hidePrivateQuestions();
     el.gmDrawer.classList.add('hidden');
     el.gmDrawerBackdrop.classList.add('hidden');
   }
@@ -1680,7 +1658,6 @@
   function syncGmConsoleSelects(state) {
     const players = state.players || [];
     const enemies = state.enemies || [];
-    const openQuestions = (state.questions || []).filter((q) => !q.answer);
 
     // Single-player selects
     const playerSelects = [el.gmRollPlayer, el.gmWhisperPlayer, el.gmUpdPlayer];
@@ -1722,27 +1699,6 @@
       }
       if (prev && players.some((p) => p.id === prev)) {
         sel.value = prev;
-      }
-    }
-
-    // Open questions select
-    const prevQ = el.gmAnsQuestion.value;
-    el.gmAnsQuestion.innerHTML = '';
-    if (!openQuestions.length) {
-      const opt = document.createElement('option');
-      opt.value = '';
-      opt.textContent = '— Keine offenen Fragen —';
-      el.gmAnsQuestion.appendChild(opt);
-    } else {
-      for (const q of openQuestions) {
-        const opt = document.createElement('option');
-        opt.value = q.id;
-        const snippet = q.text.length > 42 ? `${q.text.slice(0, 42)}…` : q.text;
-        opt.textContent = `${q.playerName}: „${snippet}“`;
-        el.gmAnsQuestion.appendChild(opt);
-      }
-      if (prevQ && openQuestions.some((q) => q.id === prevQ)) {
-        el.gmAnsQuestion.value = prevQ;
       }
     }
 
@@ -1799,20 +1755,19 @@
       }
     });
 
+    document.getElementById('gm-load-questions').addEventListener('click',loadPrivateQuestions);
     // 2. Answer Open Question
     el.gmAnswerForm.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (!el.gmAnsQuestion.value) return;
       const answer = el.gmAnsText.value.trim();
       if (!answer) return showGmFeedback('Bitte eine Antwort eingeben.', true);
       try {
         await postGmApi('/api/gm/answer-question', {
-          questionId: el.gmAnsQuestion.value || undefined,
-          answer,
-          isPrivate: el.gmAnsPrivate.checked,
-          speak: el.gmAnsSpeak.checked
+          questionId: el.gmAnsQuestion.value, answer
         });
-        el.gmAnsText.value = '';
-        showGmFeedback('Frage beantwortet.');
+        hidePrivateQuestions();
+        showGmFeedback('Privat beantwortet.');
       } catch (err) {
         showGmFeedback(err.message, true);
       }
@@ -2053,20 +2008,6 @@
       renderScene(entry);
       if (entry.speak !== false && tts.autoSpeak) {
         speakScene(entry);
-      }
-    });
-
-    socket.on('event:question_asked', (q) => {
-      if (!q) return;
-      const snippet = q.text && q.text.length > 90 ? `${q.text.slice(0, 90)}…` : q.text || '';
-      showToast(`❓ ${q.playerName || 'Ein Held'} fragt: ${snippet}`, 'question', 5500);
-      if (soundEngine) soundEngine.question();
-    });
-
-    socket.on('event:question_answered', (q) => {
-      if (!q || q.isPrivate) return;
-      if (q.speak !== false && tts.autoSpeak && q.answer) {
-        speakText(q.answer);
       }
     });
 

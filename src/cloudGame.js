@@ -105,6 +105,7 @@ export class CloudGame extends GameEngine {
     this.chat = [];
     this.bestiary = [];
     Object.assign(this, fields);
+    for (const q of this.questions) q.isPrivate = true;
     this.players = new Map(players.map(p => [p.id, p]));
   }
 

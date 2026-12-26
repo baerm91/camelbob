@@ -401,7 +401,7 @@ if (cloud) {
     try { await engine.refresh(); next(); }
     catch (err) { console.error('Room read', err.name); res.status(503).json({error:'Speicher nicht erreichbar.'}); }
   };
-  app.get(['/api/state','/api/gm/state','/api/saves'], refresh);
+  app.get(['/api/state','/api/gm/state','/api/gm/recap','/api/gm/questions','/api/saves'], refresh);
   io.use(async (_socket, next) => {
     try { await engine.refresh(); next(); }
     catch (err) { console.error('Room read', err.name); next(new Error('Speicher nicht erreichbar.')); }
@@ -424,6 +424,19 @@ function heroKey(id) {
 if (cloud) {
   app.post('/api/gm/import-hero', gmRoute(({player}, game) => game.importHero(player)));
 }
+
+app.get('/api/gm/recap', (_req,res) => {
+  const latest = engine.narrationHistory.at(-1);
+  res.set('Cache-Control','private, no-store').json({
+    activeSlot:engine.activeSlot, narrationId:latest?.id, recap:latest?.recap ?? null,
+    scenes:engine.narrationHistory.slice(-20).map(({title,prologue,description}) => ({title,prologue,description}))
+  });
+});
+app.post('/api/gm/recap', gmRoute((body,game) => game.setRecap(body)));
+
+app.get('/api/gm/questions', (_req,res) => {
+  res.set('Cache-Control','private, no-store').json(engine.questions.filter(q => q.answer === null));
+});
 
 app.get('/api/gm/state', (_req, res) => {
   res.json(engine.getFullStateForGM());
@@ -858,16 +871,10 @@ engine.on('whisper', ({ playerId, whisper }) => {
   io.to(`player:${playerId}`).emit('event:whisper', whisper);
 });
 
-engine.on('question_asked', (question) => {
-  io.emit('event:question_asked', question);
-});
-
-engine.on('question_answered', (payload) => {
-  if (payload.isPrivate) {
-    io.to(`player:${payload.playerId}`).emit('event:question_answered', payload);
-  } else {
-    io.emit('event:question_answered', payload);
-  }
+// Question events can also be replayed from older cloud snapshots.
+engine.on('question_answered', payload => {
+  io.to(`player:${payload.playerId}`).emit('event:question_answered',
+    {...payload,isPrivate:true,speak:false});
 });
 
 engine.on('xp_awarded', (payload) => {

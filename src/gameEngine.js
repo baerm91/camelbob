@@ -426,7 +426,7 @@ export class GameEngine extends EventEmitter {
       if (Array.isArray(data.narrationHistory)) this.narrationHistory = data.narrationHistory;
       this.bestiary = data.bestiary || [];
       if (Array.isArray(data.enemies)) this.enemies = data.enemies;
-      if (Array.isArray(data.questions)) this.questions = data.questions.slice(-25);
+      if (Array.isArray(data.questions)) this.questions = data.questions.map(q => ({...q,isPrivate:true}));
       if (typeof data.round === 'number') this.round = data.round;
       if (Array.isArray(data.chat)) this.chat = data.chat.slice(-80);
       if (Array.isArray(data.activityLog)) this.activityLog = data.activityLog.slice(0, 40);
@@ -1272,24 +1272,22 @@ export class GameEngine extends EventEmitter {
       playerIcon: p.icon,
       text: cleanText,
       answer: null,
-      isPrivate: false,
+      isPrivate: true,
       askedAt: Date.now(),
       answeredAt: null
     };
 
     this.questions.push(question);
-    if (this.questions.length > 25) {
-      this.questions.shift();
-    }
-
-    this.logEvent('question', `❓ ${p.icon} ${p.name} fragt: „${cleanText}“`);
+    // Keep pending questions, even when the answer history is full.
+    const oldest = this.questions.findIndex(q => q.answer !== null);
+    if (this.questions.length > 25 && oldest >= 0) this.questions.splice(oldest,1);
     this.emit('question_asked', question);
     this.emitState();
     this.scheduleSave();
     return question;
   }
 
-  answerQuestion({ questionId, answer, isPrivate = false, speak = true, suggestedOptions } = {}) {
+  answerQuestion({ questionId, answer, suggestedOptions } = {}) {
     const cleanAnswer = String(answer || '').trim();
     if (!cleanAnswer) throw new Error('Bitte gib eine Antwort ein.');
 
@@ -1303,30 +1301,13 @@ export class GameEngine extends EventEmitter {
     }
 
     question.answer = cleanAnswer;
-    question.isPrivate = Boolean(isPrivate);
+    question.isPrivate = true;
     question.answeredAt = Date.now();
-
     if (Array.isArray(suggestedOptions)) {
-      this.scene.suggestedOptions = suggestedOptions
-        .map((s) => String(s || '').trim())
-        .filter(Boolean)
-        .slice(0, 5);
+      question.suggestedOptions = suggestedOptions.map(s => String(s || '').trim()).filter(Boolean).slice(0,5);
+      question.forScene = this.narrationHistory.at(-1)?.id || 'lobby';
     }
-
-    if (question.isPrivate) {
-      this.logEvent('question_answer', `🔒 Spielleiter beantwortet eine private Frage von ${question.playerName}.`);
-    } else {
-      this.logEvent(
-        'question_answer',
-        `💬 Spielleiter antwortet ${question.playerName}: „${cleanAnswer.slice(0, 90)}${cleanAnswer.length > 90 ? '…' : ''}“`
-      );
-    }
-
-    const payload = {
-      ...question,
-      speak: Boolean(speak),
-      suggestedOptions: this.scene.suggestedOptions
-    };
+    const payload = {...question, speak:false};
     this.emit('question_answered', payload);
     this.emitState();
     this.scheduleSave();
@@ -1365,7 +1346,7 @@ export class GameEngine extends EventEmitter {
     return this.campaign;
   }
 
-  narrate({ title, description, prologue, mood, speak = true, clearActions = true, status, suggestedOptions, imageUrl, illustrate }) {
+  narrate({ title, description, prologue, recap, mood, speak = true, clearActions = true, status, suggestedOptions, imageUrl, illustrate }) {
     const prevMood = this.scene.mood;
     this.scene.prologue = typeof prologue === 'string' ? prologue.trim() : '';
     if (title) this.scene.title = title;
@@ -1416,8 +1397,8 @@ export class GameEngine extends EventEmitter {
       round: this.round,
       timestamp: this.scene.updatedAt
     };
-    this.narrationHistory.push(entry);
-
+    const summary = typeof recap === 'string' ? recap.trim().slice(0,900) : '';
+    this.narrationHistory.push(summary ? {...entry,recap:summary} : entry);
 
     this.logEvent('narration', `Spielleiter: „${this.scene.title}“`);
     this.emit('narration', entry);
@@ -2117,8 +2098,6 @@ export class GameEngine extends EventEmitter {
       paused: p.paused
     }));
 
-    const publicQuestions = this.questions.filter((q) => !q.isPrivate);
-    const unansweredQuestionCount = this.questions.filter((q) => q.answer === null).length;
 
     return {
       campaign: this.campaign,
@@ -2130,10 +2109,10 @@ export class GameEngine extends EventEmitter {
       round: this.round,
       players,
       enemies: this.enemies,
-      questions: publicQuestions,
-      unansweredQuestionCount,
+      questions: [],
+      unansweredQuestionCount: 0,
       chat: this.chat,
-      activityLog: this.activityLog.slice(0, 15)
+      activityLog: this.activityLog.filter(e => !['question','question_answer'].includes(e.type)).slice(0, 15)
     };
   }
 
@@ -2142,6 +2121,10 @@ export class GameEngine extends EventEmitter {
     if (!p) return null;
     const maxInventory = p.maxInventory || computeMaxInventory(p.modifiers);
     const equipped = p.equipped || { weapon: null, armor: null, trinket: null };
+    const questions = this.questions.filter(q => q.playerId === playerId).map(q => ({...q,isPrivate:true}));
+    const sceneId = this.narrationHistory.at(-1)?.id || 'lobby';
+    const options = questions.filter(q => q.forScene === sceneId && q.suggestedOptions)
+      .sort((a,b) => b.answeredAt-a.answeredAt)[0]?.suggestedOptions;
     return {
       player: {
         ...p,
@@ -2151,16 +2134,17 @@ export class GameEngine extends EventEmitter {
         inventoryDetailed: buildDetailedInventory(p)
       },
       campaign: this.campaign,
-      scene: this.scene,
+      scene: options ? {...this.scene,suggestedOptions:options} : this.scene,
       shop: this.shop,
       chronicle: this.chronicle,
       bestiary: this.bestiary,
       activeSlot: this.activeSlot,
       round: this.round,
       enemies: this.enemies,
-      questions: this.questions.filter((q) => !q.isPrivate || q.playerId === playerId),
+      questions,
       chat: this.chat,
       narrationId:this.narrationHistory.at(-1)?.id,
+      recapVersion:this.narrationHistory.at(-1)?.recapVersion || 0,
       previousScenes:Math.max(0, this.narrationHistory.length - 1) + this.historyPages.length * 20,
       party: Array.from(this.players.values()).map((o) => ({
         id: o.id,
@@ -2183,6 +2167,50 @@ export class GameEngine extends EventEmitter {
     };
   }
 
+  // Backfill or correct a recap without narrating again, clearing actions or notifying the party.
+  setRecap({activeSlot, narrationId, previous, recap}) {
+    const current = this.narrationHistory.at(-1);
+    if (!current || activeSlot !== this.activeSlot || current.id !== narrationId ||
+        (current.recap ?? null) !== previous) {
+      throw new Error('Die Szene oder der Rückblick hat sich geändert. Bitte neu laden.');
+    }
+    if (typeof recap !== 'string' || recap.length > 900) throw new Error('Maximal 900 Zeichen.');
+    const text = recap.trim();
+    if (text !== (current.recap || '')) {
+      if (text) current.recap = text;
+      else delete current.recap;
+      current.recapVersion = (current.recapVersion || 0) + 1;
+      this.emitState();
+      this.scheduleSave();
+    }
+    return {ok:true,narrationId,round:this.round};
+  }
+
+  // Only public narration is eligible. Never derive a recap from GM state, player
+  // actions, questions, private suggestions, chat, or activity logs.
+  storyRecap() {
+    const scenes = this.narrationHistory;
+    if (!scenes.length) return null;
+    const latest = scenes.at(-1);
+    if (latest.recap) return {text:latest.recap, excerpts:false};
+    const lastSummary = scenes.findLastIndex(e => e.recap);
+    const recent = scenes.slice(lastSummary+1);
+    const picks = recent.length <= 4 ? recent :
+      [recent[0], recent[Math.floor(recent.length/2)], ...recent.slice(-2)];
+    const parts = new Set();
+    if (lastSummary >= 0) parts.add(scenes[lastSummary].recap);
+    const sentences = new Intl.Segmenter('de',{granularity:'sentence'});
+    for (const scene of picks) {
+      const body = (scene.description || scene.prologue || scene.title || '').trim();
+      const lines = Array.from(sentences.segment(body),s => s.segment.trim()).filter(Boolean);
+      const sentence = lines.find(s => s.length >= 30 && !s.endsWith('?')) || lines[0];
+      if (!sentence) continue;
+      const short = sentence.length <= 230 ? sentence : sentence.slice(0,227).replace(/\s+\S*$/,'')+'…';
+      parts.add(short);
+    }
+    return {text:[...parts].join('\n\n'), excerpts:true};
+  }
+
   // Cursor is a count from the start, so newly arriving turns never shift older pages.
   async historyPage(before) {
     const archived = this.historyPages.length * 20;
@@ -2196,11 +2224,15 @@ export class GameEngine extends EventEmitter {
         entries.unshift(...page.slice(Math.max(0,start-i*20),Math.min(20,end-i*20)));
       }
     }
-    return {entries:entries.reverse(), before:start, activeSlot:this.activeSlot};
+    return {
+      entries:entries.reverse().map(({recap,...entry}) => entry), before:start, activeSlot:this.activeSlot,
+      ...(before == null ? {recap:this.storyRecap()} : {})
+    };
   }
 
   getFullStateForGM() {
     return {
+      recap:this.narrationHistory.at(-1)?.recap,
       campaign: this.campaign,
       scene: this.scene,
       shop: this.shop,

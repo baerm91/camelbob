@@ -252,7 +252,7 @@
           <p id="scene-description" class="scene-description"></p>
           <div class="phone-tools">
             <button type="button" id="read-scene">▶ Vorlesen</button>
-            <button type="button" id="history-toggle" aria-expanded="false" aria-controls="story-log">Verlauf</button>
+            <button type="button" id="history-toggle" aria-expanded="false" aria-controls="story-log">Rückblick</button>
             <button type="button" id="phone-options" aria-expanded="false" aria-controls="phone-settings">⚙ Handy</button>
           </div>
           <section id="phone-settings" hidden aria-label="Handy-Einstellungen">
@@ -272,6 +272,13 @@
             <button type="button" id="forget-room" hidden>Gerät vergessen</button>
           </section>
           <section id="story-log" hidden aria-label="Bisherige Erzählung">
+            <div id="story-recap" hidden>
+              <h3>Was bisher geschah</h3>
+              <small id="recap-source">Auszüge aus den bisherigen Szenen</small>
+              <p id="recap-text"></p>
+              <button id="read-recap" type="button">▶ Vorlesen</button>
+              <h4 id="story-heading">Frühere Szenen</h4>
+            </div>
             <div id="story-pages"></div>
             <button id="older" type="button">Ältere Szenen laden</button>
           </section>
@@ -289,8 +296,8 @@
         <article class="card qa-card">
           <button id="qa-toggle-btn" type="button" class="qa-toggle-btn" aria-expanded="false">
             <span class="qa-toggle-left">
-              <span>❓</span>
-              <span>Erst nachfragen <small>(verbraucht keine Aktion)</small></span>
+              <span>🔒</span>
+              <span>Erst nachfragen <small>privat · keine Aktion</small></span>
             </span>
             <span class="qa-toggle-right">
               <span id="qa-count-badge" class="qa-count-badge hidden">0</span>
@@ -304,7 +311,7 @@
                 id="qa-input"
                 type="text"
                 maxlength="280"
-                placeholder="z.B. Wie hoch ist die Mauer? Ist die Wache abgelenkt?"
+                placeholder="Deine private Frage …"
               />
               <button id="qa-send-btn" type="button" class="btn-secondary qa-send-btn">Fragen</button>
             </div>

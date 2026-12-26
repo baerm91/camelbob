@@ -153,7 +153,15 @@ window.createPhonePlay = function(socket, toast, showTurn) {
       if (generation !== id) return;
       if (page.error || page.activeSlot !== state.activeSlot) throw new Error();
       const items = page.entries.map(renderEntry);
-      if (before === undefined && items.length) items[0].open = true;
+      if (before === undefined && page.recap?.text) {
+        const description = page.recap.text;
+        el('recap-text').textContent = description;
+        el('recap-source').hidden = !page.recap.excerpts;
+        el('story-recap').hidden = false;
+        el('story-heading').hidden = !items.length;
+        el('read-recap').hidden = !nativeVoice && voice.value === 'device';
+        el('read-recap').onclick = () => speak({description,mood:'tavern'},el('read-recap'));
+      }
       el('story-pages').append(...items);
       before = page.before;
       older.textContent = 'Ältere Szenen laden';
@@ -241,17 +249,18 @@ window.createPhonePlay = function(socket, toast, showTurn) {
       rollers.length ? 'Würfelprobe offen · ' + names(rollers) :
       waiting.length ? 'Am Zug · ' + names(waiting) : 'Alle bereit · Die Spielleitung ist dran.';
     const changed = !same || previous.narrationId !== game.narrationId;
-    if (changed) {
+    if (changed || previous.recapVersion !== game.recapVersion) {
       stop();
       generation++;
       before = undefined;
       loading = older.disabled = older.hidden = false;
       el('story-pages').replaceChildren();
-      el('history-toggle').disabled = !game.previousScenes;
+      el('story-recap').hidden = true;
+      el('history-toggle').disabled = !game.narrationId;
       read.disabled = !game.narrationId || (!nativeVoice && voice.value === 'device');
-      if (!game.previousScenes) panel('history-toggle','story-log',false);
+      if (!game.narrationId) panel('history-toggle','story-log',false);
       if (!history.hidden) load();
-      if (same && game.scene.speak !== false && el('auto-read').checked) speakScene();
+      if (changed && same && game.scene.speak !== false && el('auto-read').checked) speakScene();
     }
     if (!same || !el('phone-alerts').checked) return;
     const roll = game.player.pendingRoll?.id && game.player.pendingRoll.id !== previous.player.pendingRoll?.id;

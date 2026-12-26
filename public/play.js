@@ -1119,7 +1119,7 @@
   }
 
   function renderQuestionsSection(questions) {
-    const recent = [...questions].slice(0, 8);
+    const recent = questions.filter(q => q.playerId === state.playerId).reverse().slice(0,8);
     if (recent.length > 0) {
       els.qaCountBadge.textContent = String(recent.length);
       els.qaCountBadge.classList.remove('hidden');
@@ -1131,19 +1131,18 @@
     els.qaBody.classList.toggle('hidden', !state.qaExpanded);
 
     if (recent.length === 0) {
-      els.qaList.innerHTML = '<div class="qa-pending">Noch keine Fragen in dieser Szene. Frag einfach nach Details, bevor du handelst!</div>';
+      els.qaList.innerHTML = '<div class="qa-pending">Nur du und die Spielleitung sehen deine Fragen und Antworten.</div>';
       return;
     }
 
     els.qaList.innerHTML = recent
       .map((q) => {
-        const privBadge = q.isPrivate ? '<span class="qa-private-tag">🔒 Privat</span>' : '';
         const answerHtml = q.answer
           ? `<div class="qa-a-line">🧙 <strong>Spielleiter:</strong> ${escapeHtml(q.answer)}</div>`
           : `<div class="qa-pending">⏳ Warte auf Antwort vom Spielleiter…</div>`;
         return `
           <div class="qa-item ${q.isPrivate ? 'is-private' : ''}">
-            <div class="qa-q-line">${escapeHtml(q.playerIcon || '❓')} ${escapeHtml(q.playerName || 'Held')}: „${escapeHtml(q.text)}“ ${privBadge}</div>
+            <div class="qa-q-line">Du: „${escapeHtml(q.text)}“</div>
             ${answerHtml}
           </div>
         `;
@@ -1994,7 +1993,7 @@
       state.qaExpanded = true;
       showToast({
         icon: '❓',
-        title: 'Frage gesendet',
+        title: 'Privat an die Spielleitung gesendet',
         message: 'Der Spielleiter antwortet gleich – deine Aktion bleibt frei!',
         duration: 3000
       });
@@ -2942,7 +2941,7 @@
   socket.on('event:question_answered', (payload) => {
     const q = payload?.question || payload;
     if (!q || !q.answer) return;
-    if (q.isPrivate && q.playerId && q.playerId !== state.playerId) return;
+    if (q.playerId !== state.playerId) return;
 
     state.qaExpanded = true;
     if (state.gameState) {
@@ -2952,10 +2951,10 @@
     showToast({
       icon: q.isPrivate ? '🔒' : '🧙',
       title: q.isPrivate ? 'Private Antwort vom Spielleiter' : 'Spielleiter antwortet',
-      message: q.answer,
+      message: 'Tippen, um die Antwort zu lesen.',
       type: q.isPrivate ? 'whisper' : '',
       duration: 6000,
-      onClick: () => switchTab('action')
+      onClick: () => { switchTab('action'); els.qaToggleBtn.scrollIntoView({block:'start'}); }
     });
   });
 
