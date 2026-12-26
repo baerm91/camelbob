@@ -66,6 +66,7 @@
     ? {id:requestedHero, key:requestedKey} : null;
   const STAT_KEYS = ['STR', 'GES', 'KON', 'INT', 'WEI', 'CHA'];
 
+  sessionStorage.removeItem('camelbob.accessRetry');
   localStorage.removeItem(PIN_STORAGE_KEY);
   // Capture magic invite link ?pin=... immediately on load
   (function captureInvitePinFromUrl() {
@@ -2884,7 +2885,11 @@
     els.connBanner.classList.remove('hidden');
   });
 
-  socket.on('connect_error', () => {
+  socket.on('connect_error', (error) => {
+    if (error?.message === 'Raum-PIN erforderlich') {
+      location.reload();
+      return;
+    }
     els.connBannerText.textContent = 'Server nicht erreichbar – versuche erneut…';
     els.connBanner.classList.remove('hidden');
   });

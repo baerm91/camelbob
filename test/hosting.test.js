@@ -58,6 +58,16 @@ test('Raum-QR enthält die PIN nur nach Anmeldung und keinen persönlichen Schl�
     const base='http://127.0.0.1:'+server.address().port;
     try {
       assert.equal((await fetch(base+'/api/join-info')).status,401);
+      const id='hero_0012abcd';
+      const key=(await import('node:crypto')).createHmac('sha256','test').update('resume:'+id).digest('base64url');
+      const access=(id,key)=>fetch(base+'/api/hero-access',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,key})});
+      assert.equal((await access(id,'')).status,401);
+      assert.equal((await access('hero_00000000',key)).status,401);
+      const personal=await access(id,key);
+      assert.equal(personal.status,204);
+      const personalCookie=personal.headers.get('set-cookie').split(';')[0];
+      assert.equal((await fetch(base+'/play',{headers:{cookie:personalCookie}})).status,200);
+      assert.equal((await fetch(base+'/api/gm/state',{headers:{cookie:personalCookie}})).status,401);
       const screen=await fetch(base+'/screen?pin=4321');
       const cookie=screen.headers.get('set-cookie').split(';')[0];
       assert.match(screen.headers.get('set-cookie'),/Max-Age=15552000/);

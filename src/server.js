@@ -211,6 +211,15 @@ if (privateRoom) {
       ...(persist ? {maxAge:lifetime} : {})
     });
   }
+  // A personal invitation already proves access. Never put its key into a request URL.
+  app.post('/api/hero-access', (req,res) => {
+    res.set('Cache-Control','private, no-store');
+    const {id,key} = req.body || {};
+    if (!req.is('application/json') || typeof id !== 'string' || typeof key !== 'string' ||
+        !/^hero_[a-z0-9]+$/i.test(id) || !timingSafeMatch(key,heroKey(id))) return res.sendStatus(401);
+    remember(req,res,true);
+    res.sendStatus(204);
+  });
   app.post('/api/forget-room', (req,res) => {
     if (!req.is('application/json')) return res.sendStatus(415);
     res.clearCookie('camelRoom',{httpOnly:true,sameSite:'lax',secure:cloud || req.secure});
@@ -253,8 +262,32 @@ if (privateRoom) {
         ${req.method === 'POST' || req.query.pin !== undefined ? '<p>Die PIN stimmt nicht.</p>' : ''}
         <label>Raum-PIN<input name="pin" type="password" maxlength="32" required autofocus></label>
         <label><input type="checkbox" name="remember" ${req.method === 'GET' || req.body?.remember ? 'checked' : ''}> Gerät 180 Tage merken</label>
-        <button>Raum betreten</button></form>
-        <script>document.forms[0].action = location.pathname + location.hash</script></html>`);
+        <button>Raum betreten</button>
+        ${req.path !== '/screen' ? '<p style="font-size:15px;line-height:1.45">Schon ein Held? Scanne auf diesem Gerät einmal deinen persönlichen QR-Code. Danach genügt die Hauptadresse.</p>' : ''}
+        </form>
+        <script>
+        const form = document.forms[0];
+        form.action = location.pathname + location.hash;
+        if (location.pathname !== '/screen') (async () => {
+          try {
+            const params = new URLSearchParams(location.hash.slice(1));
+            const id = params.get('hero') || localStorage.getItem('dnd_lite_player_id');
+            const key = params.get('key') || localStorage.getItem('dnd_key_' + id);
+            if (!id || !key || sessionStorage.getItem('camelbob.accessRetry')) return;
+            form.hidden = true;
+            const response = await fetch('/api/hero-access', {
+              method:'POST', headers:{'Content-Type':'application/json'},
+              body:JSON.stringify({id,key}), signal:AbortSignal.timeout?.(10000)
+            });
+            if (response.ok) {
+              sessionStorage.setItem('camelbob.accessRetry','1');
+              location.reload();
+              return;
+            }
+          } catch {}
+          form.hidden = false;
+        })();
+        </script></html>`);
     }
     res.sendStatus(401);
   });
@@ -263,11 +296,11 @@ if (privateRoom) {
 // Static files & views
 app.use(express.static(PUBLIC_DIR));
 
-app.get(['/', '/screen'], (_req, res) => {
+app.get(privateRoom ? '/screen' : ['/', '/screen'], (_req, res) => {
   res.sendFile(path.join(PUBLIC_DIR, 'screen.html'));
 });
 
-app.get('/play', (_req, res) => {
+app.get(privateRoom ? ['/', '/play'] : '/play', (_req, res) => {
   res.sendFile(path.join(PUBLIC_DIR, 'play.html'));
 });
 

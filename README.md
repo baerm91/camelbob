@@ -4,7 +4,7 @@ Ein lokales Couch-Rollenspiel für Freunde nach **D&D 5e Kompakt**: Ein großer 
 
 ## Spielen nur mit Handys
 
-Alle öffnen `/play` und wählen ihren Helden. Der gemeinsame Bildschirm ist optional. Die Spielleitung bleibt im verbundenen MCP-Client. Der Raumzugang gilt auf Wunsch 180 Tage im selben Browser. „Gerät vergessen“ entfernt auch gespeicherte persönliche Heldenlinks auf diesem Gerät. Den persönlichen Link zum späteren Wiedereinstieg aufbewahren.
+Im privaten Online-Raum genügt die Hauptadresse. Ein persönlicher Helden-QR-Code verbindet einen neuen Browser einmalig ohne PIN. Danach öffnet sich derselbe Held automatisch. Der gemeinsame Bildschirm ist unter `/screen` erreichbar. Der gemeinsame Bildschirm ist optional. Die Spielleitung bleibt im verbundenen MCP-Client. Der Raumzugang gilt auf Wunsch 180 Tage im selben Browser. „Gerät vergessen“ entfernt auch gespeicherte persönliche Heldenlinks auf diesem Gerät. Den persönlichen Link zum späteren Wiedereinstieg aufbewahren.
 
 Unter der Szene stehen Vorlesen, Verlauf und Handy-Einstellungen. Ältere Erzählungen erscheinen in Gruppen von 20, die aktuelle Szene steht darüber. Vorlesen nutzt die deutsche Systemstimme. Nach einem Neustart kann der Browser zuerst eine Berührung für Audio verlangen. Push ist freiwillig und informiert über neue Szenen und eigene Würfelproben. Auf dem iPhone die Seite zum Home-Bildschirm hinzufügen und von dort öffnen.
 
