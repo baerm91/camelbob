@@ -33,6 +33,7 @@
           <span id="connection-dot" class="connection-dot connecting" title="Verbindung zum Server"></span>
         </div>
         <div class="campaign-meta">
+          <a class="meta-pill" href="/" style="text-decoration:none">🗺️ Alle Abenteuer</a>
           <span id="campaign-setting" class="meta-pill meta-setting">D&amp;D 5e Kompakt</span>
           <span id="campaign-act" class="meta-pill">Akt 1</span>
           <span id="campaign-round" class="meta-pill">Runde 1</span>
@@ -726,7 +727,7 @@
       <!-- 8. Reset Game (Keep Heroes vs Full Reset) -->
       <section class="gm-card gm-card-danger">
         <h3 class="gm-card-title">🔄 Abenteuer zurücksetzen</h3>
-        <p class="gm-hint">Starte ein neues Abenteuer mit bestehenden Helden oder setze alles komplett zurück.</p>
+        <p class="gm-hint">Beides überschreibt dieses Abenteuer. Ein weiteres Abenteuer daneben startest du unter „Alle Abenteuer“.</p>
         <div class="gm-form">
           <button id="gm-new-adventure-btn" class="btn btn-gold-outline full-width" type="button">🗺️ Neues Abenteuer (Helden behalten)</button>
           <button id="gm-reset-btn" class="btn btn-danger full-width" type="button">Komplett zurücksetzen</button>
@@ -736,6 +737,7 @@
   </aside>
 
   <script src="/socket.io/socket.io.js"></script>
+  <script src="/adventure.js"></script>
   <script src="/soundEngine.js"></script>
   <script src="/sceneArt.js"></script>
   <script src="/bestiary.js"></script>

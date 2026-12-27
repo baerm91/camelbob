@@ -1,5 +1,6 @@
-import { installPush } from './push.js';
-import { installPlayerGm, releasePlayerHost } from './playerGm.js';
+import { mountPushKey } from './push.js';
+import { serveRoom } from './room.js';
+import { Adventures } from './adventures.js';
 import { mountArt } from './art.js';
 import { mountOAuth } from './oauth.js';
 import { CloudGame } from './cloudGame.js';
@@ -121,6 +122,10 @@ function isPinValid(providedPin) {
   return timingSafeMatch(String(providedPin || '').trim(), ROOM_PIN);
 }
 
+function hasValidGmPin(req) {
+  return isPinValid(req.get('x-room-pin')) || Boolean(GM_SECRET && hasValidGmAuth(req));
+}
+
 function getLocalLanIp() {
   const nets = os.networkInterfaces();
   const candidates = [];
@@ -168,7 +173,7 @@ const engine = cloud ? new CloudGame() : new GameEngine(
 
 if (process.env.RAILWAY_PROJECT_ID) {
   process.once('SIGTERM', () => {
-    if (engine._saveTimer) engine.saveToDiskNow();
+    for (const { engine } of adventures.opened()) if (engine._saveTimer) engine.saveToDiskNow();
     process.exit(0);
   });
 }
@@ -191,8 +196,10 @@ app.use('/mcp', (req,res,next) => {
   if (oauth && !hasValidGmAuth(req)) return oauth(req,res,next);
   requireGmAuth(req,res,next);
 });
-mountMcpServer(app, engine);
+mountMcpServer(app, engine, () => adventures);
 
+// Checks for every new socket, in every adventure.
+const guards = [];
 const privateRoom = cloud || process.env.PRIVATE_ROOM === '1';
 if (privateRoom) {
   if (!GM_SECRET || !ROOM_PIN) throw new Error('Online-Zugangsdaten fehlen');
@@ -231,9 +238,10 @@ if (privateRoom) {
     if (!isPinValid(req.body?.pin)) return next();
     res.set({'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer'});
     remember(req,res,req.body.remember === 'on');
-    res.redirect(303,req.path);
+    const id = typeof req.query.a === 'string' ? '?a=' + encodeURIComponent(req.query.a) : '';
+    res.redirect(303,req.path + id);
   });
-  io.use((socket, next) => {
+  guards.push((socket, next) => {
     const { origin, host } = socket.request.headers;
     if (origin && origin !== 'https://' + host && origin !== 'http://' + host) return next(new Error('Origin'));
     next(admitted(socket.request) ? undefined : new Error('Raum-PIN erforderlich'));
@@ -268,7 +276,9 @@ if (privateRoom) {
         </form>
         <script>
         const form = document.forms[0];
-        form.action = location.pathname + location.hash;
+        const query = new URLSearchParams(location.search);
+        query.delete('pin');
+        form.action = location.pathname + (query.size ? '?' + query : '') + location.hash;
         if (location.pathname !== '/screen') (async () => {
           try {
             const params = new URLSearchParams(location.hash.slice(1));
@@ -297,15 +307,51 @@ if (privateRoom) {
 // Static files & views
 app.use(express.static(PUBLIC_DIR));
 
-app.get(privateRoom ? '/screen' : ['/', '/screen'], (_req, res) => {
+app.get('/', (_req, res) => {
+  res.sendFile(path.join(PUBLIC_DIR, 'home.html'));
+});
+
+app.get('/screen', (_req, res) => {
   res.sendFile(path.join(PUBLIC_DIR, 'screen.html'));
 });
 
-app.get(privateRoom ? ['/', '/play'] : '/play', (_req, res) => {
+app.get('/play', (_req, res) => {
   res.sendFile(path.join(PUBLIC_DIR, 'play.html'));
 });
 
+// Every request belongs to one adventure. Old links without one keep opening the first.
+app.use(async (req, res, next) => {
+  try {
+    const id = req.get('x-adventure') || req.query.a || 'main';
+    const room = await adventures.get(id);
+    if (!room) {
+      if (req.method === 'GET' && ['/play', '/screen'].includes(req.path)) return res.redirect('/');
+      return res.status(404).json({ error: 'Dieses Abenteuer gibt es nicht.' });
+    }
+    req.adventure = id;
+    req.engine = room.engine;
+    next();
+  } catch (err) {
+    console.error('Adventure read', err.name);
+    res.status(503).json({ error: 'Speicher nicht erreichbar.' });
+  }
+});
+
 // REST API
+app.get('/api/adventures', async (_req, res) => {
+  try { res.json({ adventures: await adventures.overview() }); }
+  catch (err) { console.error('Adventures read', err.name); res.status(503).json({ error: 'Speicher nicht erreichbar.' }); }
+});
+
+app.post('/api/adventures', async (req, res) => {
+  if (!privateRoom && !hasValidGmPin(req)) {
+    return res.status(403).json({ code: 'INVALID_PIN', error: 'Bitte gib die richtige Raum-PIN ein.' });
+  }
+  try { res.json(await adventures.create(req.body?.title)); }
+  catch (err) { res.status(400).json({ error: err.message }); }
+});
+
+mountPushKey(app, cloud);
 app.get('/api/auth-status', (_req, res) => {
   res.json({
     gmProtected: Boolean(GM_SECRET),
@@ -368,8 +414,11 @@ app.get('/api/join-info', async (req, res) => {
       isLocalhostRequest(req) ||
       (GM_SECRET && hasValidGmAuth(req)) ||
       (Boolean(ROOM_PIN) && Boolean(pinHeader) && isPinValid(pinHeader));
-    const inviteUrl =
-      ROOM_PIN && canRevealPin ? `${playUrl}?pin=${encodeURIComponent(ROOM_PIN)}` : playUrl;
+    const query = new URLSearchParams();
+    if (ROOM_PIN && canRevealPin) query.set('pin', ROOM_PIN);
+    if (req.adventure !== 'main') query.set('a', req.adventure);
+    const suffix = query.size ? `?${query}` : '';
+    const inviteUrl = playUrl + suffix;
     const localUrl = `http://localhost:${PORT}/play`;
     const mcpUrl = `${baseUrl}/mcp`;
     const isPublic =
@@ -403,24 +452,20 @@ app.get('/api/join-info', async (req, res) => {
 });
 
 if (cloud) {
-  const refresh = async (_req, res, next) => {
-    try { await engine.refresh(); next(); }
+  const refresh = async (req, res, next) => {
+    try { await req.engine.refresh(); next(); }
     catch (err) { console.error('Room read', err.name); res.status(503).json({error:'Speicher nicht erreichbar.'}); }
   };
   app.get(['/api/state','/api/gm/state','/api/gm/look-up','/api/gm/recap','/api/gm/questions','/api/saves'], refresh);
-  io.use(async (_socket, next) => {
-    try { await engine.refresh(); next(); }
-    catch (err) { console.error('Room read', err.name); next(new Error('Speicher nicht erreichbar.')); }
-  });
 }
 
-app.get('/api/state', (_req, res) => {
-  res.json(engine.getPublicState());
+app.get('/api/state', (req, res) => {
+  res.json(req.engine.getPublicState());
 });
 
 // Protect GM & Savegame management routes when GM_SECRET is configured
 app.use('/api/gm', requireGmAuth);
-mountArt(app,engine,express);
+mountArt(app,cloud,express);
 app.use('/api/saves', requireGmAuth);
 
 function heroKey(id) {
@@ -431,7 +476,7 @@ if (cloud) {
   app.post('/api/gm/import-hero', gmRoute(({player}, game) => game.importHero(player)));
 }
 
-app.get('/api/gm/recap', (_req,res) => {
+app.get('/api/gm/recap', ({engine},res) => {
   const latest = engine.narrationHistory.at(-1);
   res.set('Cache-Control','private, no-store').json({
     activeSlot:engine.activeSlot, narrationId:latest?.id, recap:latest?.recap ?? null,
@@ -440,22 +485,23 @@ app.get('/api/gm/recap', (_req,res) => {
 });
 app.post('/api/gm/recap', gmRoute((body,game) => game.setRecap(body)));
 
-app.get('/api/gm/questions', (_req,res) => {
+app.get('/api/gm/questions', ({engine},res) => {
   res.set('Cache-Control','private, no-store').json(engine.questions.filter(q => q.answer === null));
 });
 
 app.get('/api/gm/state', (req, res) => {
-  res.json(req.query.compact === '1' ? engine.getTurnStateForGM() : engine.getFullStateForGM());
+  res.json(req.query.compact === '1' ? req.engine.getTurnStateForGM() : req.engine.getFullStateForGM());
 });
 
 app.get('/api/gm/look-up', async (req, res) => {
-  try { res.json(await engine.lookUp(req.query.query)); }
+  try { res.json(await req.engine.lookUp(req.query.query)); }
   catch (err) { res.status(400).json({ error: err.message }); }
 });
 
 function gmRoute(handler) {
   return async (req, res) => {
     try {
+      const { engine } = req;
       const run = game => handler(req.body || {}, game);
       const result = await (cloud && req.path !== '/api/gm/wait' ? engine.change(run) : run(engine));
       res.json(result);
@@ -505,7 +551,7 @@ app.post(
   gmRoute((body, engine) => engine.recordChronicle(body))
 );
 
-app.get('/api/saves', (_req, res) => {
+app.get('/api/saves', ({ engine }, res) => {
   try {
     res.json({
       activeSlot: engine.activeSlot,
@@ -528,6 +574,7 @@ app.post(
 
 app.delete('/api/saves/:slot', async (req, res) => {
   try {
+    const { engine } = req;
     const result = cloud ? await engine.change(game => game.deleteSaveSlot(req.params.slot)) : engine.deleteSaveSlot(req.params.slot);
     res.json(result);
   } catch (err) {
@@ -577,361 +624,19 @@ app.post(
   })
 );
 
-const bindPush = installPush(app,engine,cloud);
-const bindPlayerGm = installPlayerGm(io, engine, cloud);
-// Socket.io handling
-io.on('connection', (socket) => {
-  socket.on('screen:register', async () => {
-    // A new cloud instance starts empty. Load the room before showing it.
-    if (cloud) await engine.refresh().catch(err => console.error('Screen sync',err.name));
-    socket.join('screen');
-    socket.emit('state:public', engine.getPublicState());
-  });
-
-  const stop = cloud ? engine.watch() : null;
-  function onPlayer(event, handler) {
-    socket.on(event, async (payload = {}, ack) => {
-      const joining = event === 'player:join' || event === 'player:reconnect';
-      const leaving = event === 'player:leave';
-      const run = game => {
-        if (cloud && joining && Object.hasOwn(game.data.personalHeroes || {}, payload?.playerId) &&
-            !timingSafeMatch(payload.heroKey || '', heroKey(payload.playerId))) {
-          return {ok:false,code:'PERSONAL_LINK',error:'Bitte öffne deinen persönlichen Heldenlink.'};
-        }
-        let reply;
-        handler(game, payload, result => { reply = result; });
-        if (cloud && reply?.ok) {
-          if (joining) game.data.owners[reply.player.id] = socket.id;
-          if (leaving) delete game.data.owners[socket.data.playerId];
-        }
-        return reply;
-      };
-      try {
-        const reply = cloud ? await engine.change(run) : run(engine);
-        if (reply?.ok && (joining || leaving)) {
-          if (socket.data.playerId) socket.leave(`player:${socket.data.playerId}`);
-          socket.data.playerId = joining ? reply.player.id : null;
-          if (joining) socket.join(`player:${reply.player.id}`);
-        }
-        if (typeof ack === 'function') ack(reply);
-      } catch (err) {
-        console.error('Room write',err.name,err.message);
-        if (typeof ack === 'function') ack({ok:false,code:'SAVE_FAILED',error:'Speichern fehlgeschlagen. Bitte erneut versuchen.'});
-      }
-    });
-  }
-
-  socket.on('player:history', async ({before} = {}, ack) => {
-    if (typeof ack !== 'function') return;
-    if (!engine.players.has(socket.data.playerId)) return ack({error:'Bitte erneut verbinden.'});
-    try { ack(await engine.historyPage(before)); }
-    catch { ack({error:'Verlauf konnte nicht geladen werden.'}); }
-  });
-  bindPush(socket,onPlayer);
-  bindPlayerGm(socket);
-
-  onPlayer('player:join', (engine, payload, cb) => {
-    try {
-      const providedPin = payload.pin ?? socket.handshake?.auth?.pin ?? '';
-      if (!privateRoom && !isPinValid(providedPin)) {
-        cb?.({ ok: false, code: 'INVALID_PIN', error: 'Bitte gib die richtige Raum-PIN ein.' });
-        return;
-      }
-      const player = engine.joinOrReconnectPlayer({
-        playerId: payload.playerId,
-        name: payload.name,
-        classId: payload.classId,
-        raceId: payload.raceId,
-        backstory: payload.backstory
-      });
-      const state = engine.getPlayerState(player.id);
-      cb?.({ ok: true, player, state });
-    } catch (err) {
-      cb?.({ ok: false, error: err.message });
-    }
-  });
-
-  onPlayer('player:reconnect', (engine, payload, cb) => {
-    try {
-      const providedPin = payload.pin ?? socket.handshake?.auth?.pin ?? '';
-      if (!privateRoom && !isPinValid(providedPin)) {
-        cb?.({ ok: false, code: 'INVALID_PIN', error: 'Bitte gib die richtige Raum-PIN ein.' });
-        return;
-      }
-      const { playerId } = payload;
-      if (!playerId || !engine.players.has(playerId)) {
-        cb?.({ ok: false, error: 'Held wurde in dieser Sitzung nicht gefunden.' });
-        return;
-      }
-      engine.setPlayerConnected(playerId, true);
-      const player = engine.players.get(playerId);
-      const state = engine.getPlayerState(playerId);
-      cb?.({ ok: true, player, state });
-    } catch (err) {
-      cb?.({ ok: false, error: err.message });
-    }
-  });
-
-  onPlayer('player:chat', (game, payload, cb) => {
-    try { cb({ok:true,message:game.postChat(socket.data.playerId, payload)}); }
-    catch (err) { cb({ok:false,error:err.message}); }
-  });
-
-  onPlayer('player:action', (engine, payload, cb) => {
-    try {
-      const id = socket.data.playerId;
-      const player = engine.submitAction(id, payload.text);
-      cb?.({ ok: true, player, state: engine.getPlayerState(id) });
-    } catch (err) {
-      cb?.({ ok: false, error: err.message });
-    }
-  });
-
-  onPlayer('player:ask', (engine, payload, cb) => {
-    try {
-      const id = socket.data.playerId;
-      const question = engine.askQuestion(id, payload.text);
-      cb?.({ ok: true, question, state: engine.getPlayerState(id) });
-    } catch (err) {
-      cb?.({ ok: false, error: err.message });
-    }
-  });
-
-  onPlayer('player:update_backstory', (engine, payload, cb) => {
-    try {
-      const id = socket.data.playerId;
-      if (!id || payload.playerId !== id || (payload.slot && payload.slot !== engine.activeSlot)) {
-        return cb?.({ok:false,error:'Spielstand gewechselt. Bitte neu verbinden.'});
-      }
-      const current = engine.players.get(id)?.backstory || '';
-      if (payload.base !== undefined && payload.base !== current && current !== payload.backstory) {
-        return cb?.({ok:false,current,error:'Anderswo geändert. Entwurf bleibt erhalten.'});
-      }
-      const player = engine.updateBackstory(id, payload.backstory);
-      cb?.({ ok: true, player, state: engine.getPlayerState(id) });
-    } catch (err) {
-      cb?.({ ok: false, error: err.message });
-    }
-  });
-
-  onPlayer('player:level_up', (engine, payload, cb) => {
-    try {
-      const id = socket.data.playerId;
-      const result = engine.levelUpPlayer(id, { statToBoost: payload.statToBoost });
-      cb?.({ ok: true, result, player: engine.players.get(id), state: engine.getPlayerState(id) });
-    } catch (err) {
-      cb?.({ ok: false, error: err.message });
-    }
-  });
-
-  onPlayer('player:buy_item', (engine, payload, cb) => {
-    try {
-      const id = socket.data.playerId;
-      const result = engine.buyShopItem(id, payload.itemId);
-      cb?.({
-        ok: true,
-        player: result.player,
-        item: result.item,
-        remainingGold: result.remainingGold,
-        state: engine.getPlayerState(id)
-      });
-    } catch (err) {
-      cb?.({ ok: false, error: err.message });
-    }
-  });
-
-  onPlayer('player:use_item', (engine, payload, cb) => {
-    try {
-      const id = socket.data.playerId;
-      const result = engine.useItem(id, payload.itemName);
-      cb?.({
-        ok: true,
-        ...result,
-        state: engine.getPlayerState(id)
-      });
-    } catch (err) {
-      cb?.({ ok: false, error: err.message });
-    }
-  });
-
-  onPlayer('player:edit_character', (engine, payload, cb) => {
-    try {
-      const id = socket.data.playerId;
-      const player = engine.editCharacter(id, {
-        name: payload.name,
-        raceId: payload.raceId,
-        icon: payload.icon,
-        diceStyle: payload.diceStyle
-      });
-      cb?.({ ok: true, player, state: engine.getPlayerState(id) });
-    } catch (err) {
-      cb?.({ ok: false, error: err.message });
-    }
-  });
-
-  onPlayer('player:equip_item', (engine, payload, cb) => {
-    try {
-      const id = socket.data.playerId;
-      const player = engine.equipItem(id, payload.itemName);
-      cb?.({ ok: true, player, state: engine.getPlayerState(id) });
-    } catch (err) {
-      cb?.({ ok: false, error: err.message });
-    }
-  });
-
-  onPlayer('player:drop_item', (engine, payload, cb) => {
-    try {
-      const id = socket.data.playerId;
-      const result = engine.dropItem(id, payload.itemName);
-      cb?.({
-        ok: true,
-        player: result.player,
-        itemName: result.itemName,
-        state: engine.getPlayerState(id)
-      });
-    } catch (err) {
-      cb?.({ ok: false, error: err.message });
-    }
-  });
-
-  onPlayer('player:sell_item', (engine, payload, cb) => {
-    try {
-      const id = socket.data.playerId;
-      const result = engine.sellItem(id, payload.itemName);
-      cb?.({
-        ok: true,
-        player: result.player,
-        itemName: result.itemName,
-        sellPrice: result.sellPrice,
-        remainingGold: result.remainingGold,
-        state: engine.getPlayerState(id)
-      });
-    } catch (err) {
-      cb?.({ ok: false, error: err.message });
-    }
-  });
-
-  onPlayer('player:roll', (engine, payload, cb) => {
-    try {
-      const id = socket.data.playerId;
-      const result = engine.resolveRoll(id, payload.rollId);
-      cb?.({ ok: true, result, state: engine.getPlayerState(id) });
-    } catch (err) {
-      cb?.({ ok: false, error: err.message });
-    }
-  });
-
-  onPlayer('player:pause', (engine, payload, cb) => {
-    try {
-      const id = socket.data.playerId;
-      const player = engine.pausePlayer(id, payload.paused);
-      cb?.({ ok: true, player, state: engine.getPlayerState(id) });
-    } catch (err) {
-      cb?.({ ok: false, error: err.message });
-    }
-  });
-
-  onPlayer('player:pause_absent', (engine, payload, cb) => {
-    try {
-      engine.pauseAbsentPlayer(socket.data.playerId, payload.targetId);
-      cb?.({ ok: true });
-    } catch (err) {
-      cb?.({ ok: false, error: err.message });
-    }
-  });
-
-  onPlayer('player:leave', (engine, payload, cb) => {
-    try {
-      const id = socket.data.playerId;
-      if (!id) {
-        cb?.({ ok: false, error: 'Kein Spieler angegeben.' });
-        return;
-      }
-      engine.leavePlayer(id);
-      releasePlayerHost(engine, id);
-      for (const [device,d] of Object.entries(engine.data?.devices || {})) {
-        if (d.hero === id && d.slot === engine.activeSlot) delete engine.data.devices[device];
-      }
-      cb?.({ ok: true });
-    } catch (err) {
-      cb?.({ ok: false, error: err.message });
-    }
-  });
-
-  socket.on('disconnect', () => {
-    stop?.();
-    const id = socket.data.playerId;
-    if (!id) return;
-    // Only mark disconnected if no other active socket belongs to this player
-    const room = io.sockets.adapter.rooms.get(`player:${id}`);
-    if (!room || room.size === 0) {
-      if (!cloud) engine.setPlayerConnected(id, false);
-      else engine.change(game => {
-        if (game.data.owners[id] !== socket.id) return {ok:false};
-        delete game.data.owners[id];
-        game.setPlayerConnected(id, false);
-      }).catch(err => console.error('Disconnect',err.name));
-    }
-  });
+export const adventures = new Adventures({
+  main: engine,
+  cloud,
+  directory: path.join(path.dirname(engine.savePath || ''), 'adventures'),
+  onOpen: ({ id, engine }) => serveRoom({
+    io: io.of(id === 'main' ? '/' : '/a/' + id), engine, cloud, guards, privateRoom, isPinValid, heroKey, timingSafeMatch
+  })
 });
-
-// Broadcast engine events to clients
-engine.on('state_changed', (publicState) => {
-  io.to('screen').emit('state:public', publicState);
-  for (const player of engine.players.values()) {
-    const room = `player:${player.id}`;
-    if (io.sockets.adapter.rooms.has(room)) io.to(room).emit('state:player', engine.getPlayerState(player.id));
-  }
-});
-
-engine.on('narration', (entry) => {
-  io.emit('event:narration', entry);
-});
-
-engine.on('roll_resolved', (result) => {
-  io.emit('event:roll_resolved', result);
-});
-
-engine.on('whisper', ({ playerId, whisper }) => {
-  io.to(`player:${playerId}`).emit('event:whisper', whisper);
-});
-
-// Question events can also be replayed from older cloud snapshots.
-engine.on('question_answered', payload => {
-  io.to(`player:${payload.playerId}`).emit('event:question_answered',
-    {...payload,isPrivate:true,speak:false});
-});
-
-engine.on('xp_awarded', (payload) => {
-  io.emit('event:xp_awarded', payload);
-});
-
-engine.on('player_leveled_up', (payload) => {
-  io.emit('event:player_leveled_up', payload);
-});
-
-engine.on('shop_purchase', (payload) => {
-  io.emit('event:shop_purchase', payload);
-});
-
-engine.on('item_used', (payload) => {
-  io.emit('event:item_used', payload);
-});
-
-engine.on('item_dropped', (payload) => {
-  io.emit('event:item_dropped', payload);
-});
-
-engine.on('shop_sale', (payload) => {
-  io.emit('event:shop_sale', payload);
-});
-
-engine.on('player_joined', (payload) => {
-  io.to('screen').emit('event:player_joined', payload);
-});
-
-engine.on('player_left', (payload) => {
-  io.to('screen').emit('event:player_left', payload);
+// Open other adventures when the first phone connects to them. serveRoom adds their access checks.
+io.of((name, _auth, next) => {
+  const id = /^\/a\/([a-z0-9-]+)$/.exec(name)?.[1];
+  if (!id) return next(null, false);
+  adventures.get(id).then(room => next(null, Boolean(room)), () => next(null, false));
 });
 
 if (!cloud) server.listen(PORT, HOST, () => {

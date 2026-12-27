@@ -38,7 +38,8 @@
     <header class="join-header">
       <div class="join-crest">🐉</div>
       <h1>D&amp;D 5e Kompakt</h1>
-      <p class="join-subtitle">Erstelle deinen Helden – Einstieg jederzeit möglich!</p>
+      <p id="join-adventure" class="join-subtitle">Erstelle deinen Helden – Einstieg jederzeit möglich!</p>
+      <a class="btn-chip-inline" href="/">🗺️ Alle Abenteuer</a>
       <button id="forget-join" hidden class="btn-chip-inline" type="button">Gerät vergessen</button>
       <button id="join-whats-new-btn" type="button" class="btn-chip-inline join-whats-new-btn hidden">
         ✨ Was ist neu? <span id="join-version-tag"></span>
@@ -195,6 +196,7 @@
         </div>
       </div>
       <div class="hdr-actions">
+        <a class="hdr-btn hdr-btn-icon" href="/" title="Alle Abenteuer" aria-label="Alle Abenteuer">🗺️</a>
         <button id="hdr-invite-btn" type="button" class="hdr-btn hdr-btn-icon" title="Spieler per QR-Code einladen" aria-label="Spieler per QR-Code einladen">
           <span>📲</span>
         </button>
@@ -973,6 +975,7 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
+  <script src="/adventure.js"></script>
   <script src="/bestiary.js"></script>
   <script src="/chat.js"></script>
   <script src="/soundEngine.js"></script>

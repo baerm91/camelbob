@@ -4,7 +4,7 @@ Ein lokales Couch-Rollenspiel für Freunde nach **D&D 5e Kompakt**: Ein großer 
 
 ## Spielen nur mit Handys
 
-Im privaten Online-Raum genügt die Hauptadresse. Ein persönlicher Helden-QR-Code verbindet einen neuen Browser einmalig ohne PIN. Danach öffnet sich derselbe Held automatisch. Der gemeinsame Bildschirm ist unter `/screen` erreichbar. Der gemeinsame Bildschirm ist optional. Die Spielleitung bleibt im verbundenen MCP-Client. Der Raumzugang gilt auf Wunsch 180 Tage im selben Browser. „Gerät vergessen“ entfernt auch gespeicherte persönliche Heldenlinks auf diesem Gerät. Den persönlichen Link zum späteren Wiedereinstieg aufbewahren.
+Im privaten Online-Raum genügt die Hauptadresse. Ein persönlicher Helden-QR-Code verbindet einen neuen Browser einmalig ohne PIN. Danach zeigt die Hauptadresse alle Abenteuer, das eigene mit „Weiterspielen“ zuerst. `/play` öffnet weiterhin direkt den Helden im ersten Abenteuer. Der gemeinsame Bildschirm ist unter `/screen` erreichbar. Der gemeinsame Bildschirm ist optional. Die Spielleitung bleibt im verbundenen MCP-Client. Der Raumzugang gilt auf Wunsch 180 Tage im selben Browser. „Gerät vergessen“ entfernt auch gespeicherte persönliche Heldenlinks auf diesem Gerät. Den persönlichen Link zum späteren Wiedereinstieg aufbewahren.
 
 Unter der Szene stehen Vorlesen, Verlauf und Handy-Einstellungen. Unter **Rückblick** steht eine vorlesbare Zusammenfassung aus dem letzten `narrate`-Aufruf (Feld `recap`). Fehlt sie, zeigt Camelbob kurze Auszüge aus öffentlichen Szenen. Ältere Erzählungen erscheinen in Gruppen von 20, die aktuelle Szene steht darüber. Unter **Handy → Erzählstimme** stehen die Gerätestimme und zwei optionale deutsche Stimmen von [Tiny Voca DE v0.2.0](https://github.com/marselnenaj/tiny-voca-de/releases/tag/v0.2.0) zur Wahl. Die Auswahl spielt eine kurze Probe ab. Für Tiny lädt der Browser rund 50 MB Sprachdaten und Laufzeitdateien von GitHub und jsDelivr und speichert sie nach Möglichkeit zwischen. Er prüft die Dateihashes vor der Verwendung. Die Synthese läuft lokal im Web Worker mit ONNX Runtime Web und eSpeak NG. Bei einem Ladefehler springt die verfügbare Systemstimme ein. Die Lizenz und Quellenhinweise für Modell und Symboltabellen stehen in [models/tiny-voca-de](models/tiny-voca-de). Nach einem Neustart kann der Browser zuerst eine Berührung für Audio verlangen. Push ist freiwillig und informiert über neue Szenen und eigene Würfelproben. Auf dem iPhone die Seite zum Home-Bildschirm hinzufügen und von dort öffnen.
 
@@ -94,6 +94,16 @@ Starte zuerst den Spielserver (`start.bat` oder `npm start`) und trage `src/mcp-
 
 ---
 
+## 🗺️ Mehrere Abenteuer
+
+Die Startseite `/` zeigt alle Abenteuer mit Mitspielern und Spielleitung. Dort startet man ein neues, lädt per QR-Code oder Link dazu ein und steigt ein. Alle Abenteuer können gleichzeitig laufen.
+
+- Jedes Abenteuer hat eigene Helden, Szenen, Chronik, Kampagnenbuch, Spielstände und eine eigene Spielleitung (`src/adventures.js`, `src/room.js`). Das Handy merkt sich pro Abenteuer den eigenen Helden.
+- Das erste Abenteuer heißt intern `main` und nutzt weiter `game/room-v1.json` (lokal `data/savegame.json`). Alte Links ohne `?a=` öffnen es. Weitere liegen unter `game/adventures/<id>.json` (lokal `data/adventures/<id>/`), die Liste steht in `game/adventures.json`.
+- Externe KI per MCP: Sobald es mehrere Abenteuer gibt, braucht jeder Werkzeugaufruf `adventure`. `list_adventures` zeigt die IDs. Die Stdio-Bridge nimmt stattdessen `DND_ADVENTURE`. Für jedes Abenteuer einen eigenen Chat verwenden.
+
+---
+
 ## 📖 Kampagnenbuch
 
 Die KI bekommt pro Zug nur, was sie gerade braucht. Alles Bleibende steht im Kampagnenbuch (`book` im Spielstand, Code in `src/campaignBook.js`): Quests mit Status, Figuren und Orte, jeweils optional mit einem Geheimnis nur für den Spielleiter.
@@ -107,6 +117,7 @@ Die KI bekommt pro Zug nur, was sie gerade braucht. Alles Bleibende steht im Kam
 ## 🧰 Verfügbare MCP-Tools & Prompts
 
 - **Prompt `dnd_5e_gm`** *(Alias `dnd_lite_gm`)*: Deutsche Spielleiter-Anweisungen für D&D 5e Kompakt (inkl. Anti-Railroading-Regel für Fragen & Optionen, Backstory-Einbindung, W4–W20, XP/Level-Up & Rast).
+- `list_adventures` – Alle Abenteuer mit ID, Titel, Helden und Spielleitung anzeigen (nur HTTP).
 - `get_game_state` – Spielstand für den aktuellen Zug abrufen: Rückblick, letzte Szenen, offene Quests, Helden, Gegner, offene Fragen und gerade erwähnte Einträge aus dem Kampagnenbuch.
 - `look_up` – Im Kampagnenbuch, Bestiarium, in Schätzen, Chronik und alten Szenen nach Name oder Stichwort suchen.
 - `wait_for_players` – Auf Aktionen (`actions`), Würfelproben (`rolls`) oder Aktivität (`any`) warten; weckt bei offenen Spielerfragen sofort mit `event: "question"`. Liefert die Zugübersicht inklusive bereits eingereichter Aktionen, bei Würfelproben den letzten Wurf je Held. Bei Zeitüberschreitung kommt nur der Status mit ggf. fehlenden Namen und offenen Fragen. Nach einem Spielstandwechsel oder für weitere Details erneut `get_game_state` abrufen.

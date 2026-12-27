@@ -56,7 +56,8 @@
     }
   }
 
-  const STORAGE_KEY = 'dnd_lite_player_id';
+  const adventure = window.adventure;
+  const STORAGE_KEY = adventure.key('dnd_lite_player_id');
   const SEEN_VERSION_KEY = 'dnd_lite_seen_version';
   const PIN_STORAGE_KEY = 'dnd_room_pin';
   const heroLink = new URLSearchParams(location.hash.slice(1));
@@ -457,7 +458,7 @@
   };
 
   // ==================== SOCKET.IO ====================
-  const socket = io({
+  const socket = io(adventure.namespace, {
     transports: ['websocket'],
     reconnection: true,
     reconnectionDelay: 800,
@@ -914,7 +915,7 @@
           localStorage.setItem(STORAGE_KEY, playerId);
           localStorage.setItem('dnd_key_' + playerId, heroKey);
           resume = null;
-          history.replaceState({}, '', location.pathname);
+          history.replaceState({}, '', location.pathname + location.search);
         }
         state.pendingReconnectWithPin = false;
         const player = res.player || res.state.player;
@@ -2994,10 +2995,10 @@
       const headers = {};
       const pin = getSavedPin();
       if (pin) headers['X-Room-Pin'] = pin;
-      const res = await fetch('/api/join-info', { headers });
+      const res = await fetch(adventure.url('/api/join-info'), { headers });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
-      const inviteUrl = data.url || data.playUrl || data.localUrl || `${window.location.origin}/play`;
+      const inviteUrl = data.url || data.playUrl || data.localUrl || `${window.location.origin}${adventure.url('/play')}`;
       inviteState.url = inviteUrl;
 
       if (data.qrDataUrl) {
@@ -3080,6 +3081,7 @@
   });
 
   socket.on('connect_error', (error) => {
+    if (error?.message === 'Invalid namespace') return location.replace('/');
     if (error?.message === 'Raum-PIN erforderlich') {
       location.reload();
       return;
@@ -3423,6 +3425,9 @@
   });
 
   // ==================== INIT ====================
+  fetch(adventure.url('/api/state')).then((res) => res.json()).then(({ campaign }) => {
+    $('join-adventure').textContent = `Du trittst „${campaign.title}“ bei. Erstelle deinen Helden, Einstieg jederzeit möglich!`;
+  }).catch(() => {});
   initSpeechRecognition();
   loadClasses();
   loadChangelog();

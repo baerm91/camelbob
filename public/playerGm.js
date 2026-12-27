@@ -51,8 +51,8 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
     config: 'camelbob.gm.config',
     sessionKey: 'camelbob.gm.sessionKey',
     savedKey: 'camelbob.gm.savedKey',
-    leaseId: 'camelbob.gm.leaseId',
-    active: 'camelbob.gm.active',
+    leaseId: window.adventure.key('camelbob.gm.leaseId'),
+    active: window.adventure.key('camelbob.gm.active'),
     usage: 'camelbob.gm.usage'
   };
 

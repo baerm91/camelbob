@@ -45,19 +45,19 @@ export async function publishArt(engine, artId, source) {
   return engine.change ? engine.change(commit) : commit(engine);
 }
 
-export function mountArt(app, engine, express) {
+export function mountArt(app, cloud, express) {
   app.post('/api/gm/art/:id',express.raw({type:'application/octet-stream',limit:maxBytes}),async (req,res)=>{
     try {
       if (!Buffer.isBuffer(req.body)) return res.sendStatus(415);
-      res.json(await publishArt(engine,req.params.id,req.body));
+      res.json(await publishArt(req.engine,req.params.id,req.body));
     } catch (e) { res.status(400).json({error:e.message}); }
   });
   app.get('/api/art/:name',async(req,res)=>{
     const name=req.params.name;
     if (!/^[a-f0-9]{64}\.(png|jpg|webp)$/.test(name)) return res.sendStatus(404);
     try {
-      const file = engine.change ? await get('art/'+name,{access:'private'}) : null;
-      if (engine.change && !file?.stream) return res.sendStatus(404);
+      const file = cloud ? await get('art/'+name,{access:'private'}) : null;
+      if (cloud && !file?.stream) return res.sendStatus(404);
       const bytes = file ? Buffer.from(await new Response(file.stream).arrayBuffer()) : await readFile(path.join(directory(),name));
       res.set({'Content-Type':types[name.split('.')[1]],'X-Content-Type-Options':'nosniff','Cache-Control':'private, max-age=3600'}).send(bytes);
     } catch { res.sendStatus(404); }

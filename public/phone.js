@@ -182,7 +182,7 @@ window.createPhonePlay = function(socket, toast, showTurn) {
     navigator.serviceWorker.addEventListener('message',e => { if (e.data === 'show-turn') showTurn(); });
   }
   const deviceKey = name('pushDevice');
-  const pushed = name('pushHero');
+  const pushed = window.adventure.key(name('pushHero'));
   function binding(game) { return JSON.stringify([game.activeSlot,game.player.id]); }
   async function changePush(enable) {
     push.disabled = true;
@@ -206,7 +206,8 @@ window.createPhonePlay = function(socket, toast, showTurn) {
         localStorage.removeItem(pushed);
         const reg = await navigator.serviceWorker.getRegistration();
         const current = await reg?.pushManager.getSubscription();
-        await current?.unsubscribe();
+        // Other adventures on this device use the same subscription.
+        if (!Object.keys(localStorage).some(k => k.startsWith(name('pushHero')))) await current?.unsubscribe();
       } else localStorage.setItem(pushed,binding(state));
       hint.textContent = enable ? 'Aktiv für neue Szenen und eigene Würfelproben.' : 'Push ist ausgeschaltet.';
     } catch (error) {
@@ -227,14 +228,15 @@ window.createPhonePlay = function(socket, toast, showTurn) {
       const response = await fetch('/api/forget-room',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
       if (!response.ok) throw new Error();
       for (const k of Object.keys(localStorage)) {
-        if (k.startsWith('dnd_key_') || ['dnd_lite_player_id','dnd_room_pin','dnd_gm_secret','camelbob.gm.savedKey','camelbob.gm.config',deviceKey,pushed].includes(k)) localStorage.removeItem(k);
+        if (['dnd_key_','dnd_lite_player_id',name('pushHero')].some(prefix => k.startsWith(prefix)) || ['dnd_room_pin','dnd_gm_secret','camelbob.gm.savedKey','camelbob.gm.config',deviceKey,pushed].includes(k)) localStorage.removeItem(k);
       }
       sessionStorage.removeItem('dnd_room_pin');
       sessionStorage.removeItem('camelbob.gm.sessionKey');
-      sessionStorage.removeItem('camelbob.gm.leaseId');
-      sessionStorage.removeItem('camelbob.gm.active');
+      for (const k of Object.keys(sessionStorage)) {
+        if (/^camelbob\.gm\.(leaseId|active)/.test(k)) sessionStorage.removeItem(k);
+      }
       socket.disconnect();
-      location.replace('/play');
+      location.replace('/');
     } catch { toast({message:'Abmelden fehlgeschlagen. Bitte erneut versuchen.'}); }
   }
   el('forget-room').onclick = el('forget-join').onclick = forget;

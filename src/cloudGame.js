@@ -3,54 +3,56 @@ import { get, put, head, BlobPreconditionFailedError } from '@vercel/blob';
 import { GameEngine } from './gameEngine.js';
 import { getCache } from '@vercel/functions';
 
-const key = 'game/room-v1.json';
-const storage = {
-  async archive(value) {
-    const blob = await put('game/archive/snapshot.json', JSON.stringify(value), {
-      access:'private', addRandomSuffix:true, contentType:'application/json'
-    });
-    return blob.pathname;
-  },
-  async retrieve(path) {
-    const result = await get(path, {access:'private', useCache:false});
-    if (!result?.stream) throw new Error('Archiv fehlt. Aktiver Spielstand bleibt erhalten.');
-    return new Response(result.stream).json();
-  },
-  async read(etag, retries = 3) {
-    const response = await get(key, { access:'private', useCache:false, ifNoneMatch:etag });
-    if (!response || response.statusCode === 304) return null;
-    const tag = response.blob.etag.replace(/^W\//, '');
-    // Compressed GETs return a weak ETag. Use the matching storage ETag for writes.
-    if (tag.replaceAll('"','') === etag?.replaceAll('"','')) {
-      await response.stream.cancel();
-      return null;
+export function blobStorage(key) {
+  return {
+    key,
+    async archive(value) {
+      const blob = await put('game/archive/snapshot.json', JSON.stringify(value), {
+        access:'private', addRandomSuffix:true, contentType:'application/json'
+      });
+      return blob.pathname;
+    },
+    async retrieve(path) {
+      const result = await get(path, {access:'private', useCache:false});
+      if (!result?.stream) throw new Error('Archiv fehlt. Aktiver Spielstand bleibt erhalten.');
+      return new Response(result.stream).json();
+    },
+    async read(etag, retries = 3) {
+      const response = await get(key, { access:'private', useCache:false, ifNoneMatch:etag });
+      if (!response || response.statusCode === 304) return null;
+      const tag = response.blob.etag.replace(/^W\//, '');
+      // Compressed GETs return a weak ETag. Use the matching storage ETag for writes.
+      if (tag.replaceAll('"','') === etag?.replaceAll('"','')) {
+        await response.stream.cancel();
+        return null;
+      }
+      // Consume this response immediately. A disturbed stream needs a fresh GET,
+      // never a retry of the game action or a write against an unchecked version.
+      let data;
+      try {
+        data = await new Response(response.stream).json();
+      } catch (error) {
+        if (retries && /disturbed|locked/i.test(error.message)) return this.read(etag, retries - 1);
+        throw error;
+      }
+      const meta = await head(key);
+      if (tag.replaceAll('"','') !== meta.etag.replaceAll('"','')) {
+        if (retries) return this.read(etag, retries - 1);
+        throw new Error('Version geändert');
+      }
+      return { etag:meta.etag, data };
+    },
+    async write(data, etag) {
+      const result = await put(key, JSON.stringify(data), {
+        access:'private', contentType:'application/json', addRandomSuffix:false,
+        ...(etag ? { ifMatch:etag } : {})
+      });
+      try { await getCache().set(key, data.revision, {ttl:600}); }
+      catch { /* The cache is only a wake-up signal. Blob remains authoritative. */ }
+      return result.etag;
     }
-    // Consume this response immediately. A disturbed stream needs a fresh GET,
-    // never a retry of the game action or a write against an unchecked version.
-    let data;
-    try {
-      data = await new Response(response.stream).json();
-    } catch (error) {
-      if (retries && /disturbed|locked/i.test(error.message)) return this.read(etag, retries - 1);
-      throw error;
-    }
-    const meta = await head(key);
-    if (tag.replaceAll('"','') !== meta.etag.replaceAll('"','')) {
-      if (retries) return this.read(etag, retries - 1);
-      throw new Error('Version geändert');
-    }
-    return { etag:meta.etag, data };
-  },
-  async write(data, etag) {
-    const result = await put(key, JSON.stringify(data), {
-      access:'private', contentType:'application/json', addRandomSuffix:false,
-      ...(etag ? { ifMatch:etag } : {})
-    });
-    try { await getCache().set(key, data.revision, {ttl:600}); }
-    catch { /* The cache is only a wake-up signal. Blob remains authoritative. */ }
-    return result.etag;
-  }
-};
+  };
+}
 
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 function snapshotDigest({savedAt, ...content}) {
@@ -83,7 +85,7 @@ async function archiveSlots(store, previous, next) {
 // The active room and archive index share one conditional write. Never acknowledge
 // a turn or broadcast a roll until the corresponding snapshot has been stored.
 export class CloudGame extends GameEngine {
-  constructor(store = storage) {
+  constructor(store = blobStorage('game/room-v1.json')) {
     super({ enablePersistence:false });
     this.store = store;
     this.queue = Promise.resolve();
@@ -256,7 +258,7 @@ export class CloudGame extends GameEngine {
   async poll() {
     // Read a small regional revision signal, not the whole game on each tick.
     let revision;
-    try { revision = await getCache().get(key); } catch {}
+    try { revision = await getCache().get(this.store.key); } catch {}
     if (revision > this.data.revision || Date.now() - (this.checked || 0) > (revision == null ? 8000 : 60000)) {
       await this.refresh();
     }

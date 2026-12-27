@@ -67,7 +67,9 @@ test('Raum-QR enthält die PIN nur nach Anmeldung und keinen persönlichen Schl�
       assert.equal(personal.status,204);
       const personalCookie=personal.headers.get('set-cookie').split(';')[0];
       assert.equal((await fetch(base+'/play',{headers:{cookie:personalCookie}})).status,200);
-      const home=await (await fetch(base+'/',{headers:{cookie:personalCookie}})).text();
+      const overview=await (await fetch(base+'/',{headers:{cookie:personalCookie}})).text();
+      assert.ok(overview.includes('id="adventures"') && !overview.includes('id="play-screen"'));
+      const home=await (await fetch(base+'/play',{headers:{cookie:personalCookie}})).text();
       assert.ok(home.includes('id="voice-choice"') && home.includes('id="play-screen"'));
       assert.ok(home.includes('id="hdr-invite-btn"') && home.includes('id="party-invite-btn"') && home.includes('id="invite-modal"'));
       assert.ok(!(await (await fetch(base+'/screen',{headers:{cookie:personalCookie}})).text()).includes('id="play-screen"'));
@@ -80,6 +82,10 @@ test('Raum-QR enthält die PIN nur nach Anmeldung und keinen persönlichen Schl�
       const session=await fetch(base+'/play',{method:'POST',body:new URLSearchParams({pin:'4321'}),redirect:'manual'});
       assert.equal(session.status,303);
       assert.doesNotMatch(session.headers.get('set-cookie'),/Max-Age=/);
+      assert.equal((await fetch(base+'/api/adventures')).status,401);
+      const back=await fetch(base+'/play?a=wald-1',{method:'POST',body:new URLSearchParams({pin:'4321'}),redirect:'manual'});
+      assert.equal(back.headers.get('location'),'/play?a=wald-1');
+      assert.equal((await fetch(base+'/api/state?a=wald-1',{headers:{cookie}})).status,404);
       const info=await (await fetch(base+'/api/join-info',{headers:{cookie}})).json();
       assert.equal(info.url,'https://room.example/play?pin=4321');
       assert.ok(info.qrDataUrl.startsWith('data:image/png;base64,'));

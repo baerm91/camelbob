@@ -9,8 +9,8 @@ self.addEventListener('notificationclick',event => {
   event.notification.close();
   event.waitUntil((async () => {
     const tabs = await self.clients.matchAll({type:'window',includeUncontrolled:true});
-    const game = tabs.find(tab => ['/','/play'].includes(new URL(tab.url).pathname));
-    if (!game) return self.clients.openWindow('/play');
+    const game = tabs.find(tab => ['/play'].includes(new URL(tab.url).pathname));
+    if (!game) return self.clients.openWindow('/');
     await game.focus();
     game.postMessage('show-turn');
   })());

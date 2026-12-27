@@ -649,11 +649,7 @@ export function createEngineAdapter(engine) {
   };
 }
 
-export function createMcpServerForEngine(engine, limited = false) {
-  const server = new McpServer(
-    { name: 'dnd-5e-gm', version: '2.0.0' },
-    { capabilities: { tools: {}, prompts: {} }, instructions: GM_PROMPT_TEXT }
-  );
+function createGmAdapter(engine, limited) {
   const adapter = createEngineAdapter(engine);
   if (engine.change) {
     adapter.getGameState = async () => { await engine.refresh(); return engine.getTurnStateForGM({ art: true }); };
@@ -666,15 +662,62 @@ export function createMcpServerForEngine(engine, limited = false) {
   }
   adapter.attachArtwork = (artId,file) => publishArt(engine,artId,file);
   if (limited) delete adapter.resetGame;
-  registerDndTools(server, adapter);
+  return adapter;
+}
+
+export function createMcpServerForEngine(engine, limited = false, adventures = null) {
+  const server = new McpServer(
+    { name: 'dnd-5e-gm', version: '2.0.0' },
+    { capabilities: { tools: {}, prompts: {} }, instructions: GM_PROMPT_TEXT }
+  );
+  if (adventures) registerForAdventures(server, engine, limited, adventures);
+  else registerDndTools(server, createGmAdapter(engine, limited));
   return server;
+}
+
+// Several adventures can run at once. Each tool call names its adventure, and is refused
+// when it is unclear which one is meant, so one game master cannot write into another story.
+function registerForAdventures(server, main, limited, adventures) {
+  const handlers = new Map();
+  function handlersFor(engine) {
+    if (!handlers.has(engine)) {
+      const found = {};
+      registerDndTools({
+        registerTool: (name, _config, handler) => { found[name] = handler; },
+        registerPrompt() {}
+      }, createGmAdapter(engine, limited));
+      handlers.set(engine, found);
+    }
+    return handlers.get(engine);
+  }
+  registerDndTools({
+    registerPrompt: (...args) => server.registerPrompt(...args),
+    registerTool: (name, config) => server.registerTool(name, {
+      ...config,
+      inputSchema: {
+        ...config.inputSchema,
+        adventure: z.string().optional().describe('ID des Abenteuers aus list_adventures. Nötig, sobald es mehrere gibt. Im ganzen Gespräch dieselbe verwenden.')
+      }
+    }, async ({ adventure, ...args }) => {
+      try { return await handlersFor(await adventures.choose(adventure))[name](args); }
+      catch (err) { return errorResult(err); }
+    })
+  }, createGmAdapter(main, limited));
+  server.registerTool('list_adventures', {
+    title: 'Abenteuer auflisten',
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    description: 'Zeigt alle Abenteuer mit ID, Titel, Helden und Spielleitung. Frage nach, welches du leiten sollst, wenn es nicht klar ist.'
+  }, async () => {
+    try { return jsonResult(await adventures.overview()); }
+    catch (err) { return errorResult(err); }
+  });
 }
 
 /**
  * Mounts the Streamable HTTP MCP endpoint at /mcp on an Express app.
  * Supports both stateful session-based MCP clients and stateless one-shot requests.
  */
-export function mountMcpServer(app, engine) {
+export function mountMcpServer(app, engine, getAdventures = () => null) {
   const sessions = new Map();
 
   app.post('/mcp', async (req, res) => {
@@ -696,7 +739,7 @@ export function mountMcpServer(app, engine) {
       }
 
       if (!engine.change && isInitializeRequest(req.body)) {
-        const mcpServer = createMcpServerForEngine(engine);
+        const mcpServer = createMcpServerForEngine(engine, false, getAdventures());
         const transport = new StreamableHTTPServerTransport({
           sessionIdGenerator: () => crypto.randomUUID(),
           onsessioninitialized: (sid) => {
@@ -716,7 +759,7 @@ export function mountMcpServer(app, engine) {
       }
 
       // Stateless fallback for clients sending direct JSON-RPC calls without initialize/session
-      const statelessServer = createMcpServerForEngine(engine, req.oauthGM);
+      const statelessServer = createMcpServerForEngine(engine, req.oauthGM, getAdventures());
       const statelessTransport = new StreamableHTTPServerTransport({
         sessionIdGenerator: undefined
       });

@@ -545,7 +545,7 @@
   }
 
   const roomChat = window.createRoomChat(document.getElementById('screen-chat'), async payload => {
-    const response=await fetch('/api/gm/chat',{method:'POST',headers:getGmHeaders({'Content-Type':'application/json'}),body:JSON.stringify(payload)});
+    const response=await fetch(window.adventure.url('/api/gm/chat'),{method:'POST',headers:getGmHeaders({'Content-Type':'application/json'}),body:JSON.stringify(payload)});
     if(response.status===401) throw new Error('Bitte die Spielleitung erneut entsperren.');
     return response.json();
   });
@@ -673,7 +673,7 @@
   // ---------- Join Info & QR Modal ----------
   async function loadJoinInfo() {
     try {
-      const res = await fetch('/api/join-info', { headers: getGmHeaders() });
+      const res = await fetch(window.adventure.url('/api/join-info'), { headers: getGmHeaders() });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       joinInfo = await res.json();
 
@@ -684,7 +684,7 @@
         el.qrModalImage.src = joinInfo.qrDataUrl;
       }
 
-      const inviteUrl = joinInfo.url || joinInfo.playUrl || joinInfo.localUrl || window.location.origin + '/play';
+      const inviteUrl = joinInfo.url || joinInfo.playUrl || joinInfo.localUrl || window.location.origin + window.adventure.url('/play');
       const localUrl = joinInfo.localUrl || inviteUrl;
       const mcpUrl = joinInfo.mcpUrl || `${window.location.origin}/mcp`;
 
@@ -883,7 +883,7 @@
       return;
     }
     try {
-      const res = await fetch('/api/saves', { headers: getGmHeaders() });
+      const res = await fetch(window.adventure.url('/api/saves'), { headers: getGmHeaders() });
       if (res.status === 401) {
         clearGmUnlock(false);
         return;
@@ -958,7 +958,7 @@
         btn.addEventListener('click', async () => {
           const slot = btn.getAttribute('data-del-slot');
           try {
-            const r = await fetch(`/api/saves/${encodeURIComponent(slot)}`, {
+            const r = await fetch(window.adventure.url(`/api/saves/${encodeURIComponent(slot)}`), {
               method: 'DELETE',
               headers: getGmHeaders()
             });
@@ -1606,7 +1606,7 @@
 
   async function loadPrivateQuestions() {
     try {
-      const result = await fetch('/api/gm/questions',{headers:getGmHeaders(),cache:'no-store'});
+      const result = await fetch(window.adventure.url('/api/gm/questions'),{headers:getGmHeaders(),cache:'no-store'});
       if (!result.ok) throw new Error('Zugang der Spielleitung erforderlich.');
       const questions = await result.json();
       if (el.gmDrawer.classList.contains('hidden')) return;
@@ -1639,7 +1639,7 @@
   }
 
   async function postGmApi(endpoint, payload = {}) {
-    const res = await fetch(endpoint, {
+    const res = await fetch(window.adventure.url(endpoint), {
       method: 'POST',
       headers: getGmHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(payload)
@@ -1982,7 +1982,7 @@
       return;
     }
 
-    const socket = window.io({transports:['websocket']});
+    const socket = window.io(window.adventure.namespace,{transports:['websocket']});
 
     socket.on('connect', () => {
       el.connectionDot.className = 'connection-dot connected';

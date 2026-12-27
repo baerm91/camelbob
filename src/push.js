@@ -24,9 +24,14 @@ export function recipients(events,data) {
   });
 }
 
-export function installPush(app,engine,cloud) {
-  const keys = cloud && process.env.CAMELBOB_PUSH ? JSON.parse(process.env.CAMELBOB_PUSH) : null;
-  app.get('/api/push-key', (_req,res) => res.json({key:keys?.publicKey || null}));
+const pushKeys = cloud => cloud && process.env.CAMELBOB_PUSH ? JSON.parse(process.env.CAMELBOB_PUSH) : null;
+
+export function mountPushKey(app,cloud) {
+  app.get('/api/push-key', (_req,res) => res.json({key:pushKeys(cloud)?.publicKey || null}));
+}
+
+export function installPush(engine,cloud) {
+  const keys = pushKeys(cloud);
   if (!keys) return () => {};
   const vapidDetails = {subject:'https://camelbob.vercel.app', ...keys};
   async function send(events,data) {

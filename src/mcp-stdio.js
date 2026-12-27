@@ -4,12 +4,15 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { registerDndTools } from './mcpServer.js';
 
 const BASE_URL = (process.env.DND_SERVER_URL || 'http://localhost:3000').replace(/\/+$/, '');
+// Optional: ID of the adventure to lead, as shown in its play link (?a=...). Default is the first one.
+const ADVENTURE = (process.env.DND_ADVENTURE || '').trim();
 const GM_SECRET = (process.env.DND_GM_SECRET || '').trim();
 
 async function apiRequest(path, { method = 'GET', body } = {}) {
   const url = `${BASE_URL}${path}`;
   const headers = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (ADVENTURE) headers['X-Adventure'] = ADVENTURE;
   if (GM_SECRET) headers['Authorization'] = `Bearer ${GM_SECRET}`;
 
   let res;
