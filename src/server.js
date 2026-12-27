@@ -407,7 +407,7 @@ if (cloud) {
     try { await engine.refresh(); next(); }
     catch (err) { console.error('Room read', err.name); res.status(503).json({error:'Speicher nicht erreichbar.'}); }
   };
-  app.get(['/api/state','/api/gm/state','/api/gm/recap','/api/gm/questions','/api/saves'], refresh);
+  app.get(['/api/state','/api/gm/state','/api/gm/look-up','/api/gm/recap','/api/gm/questions','/api/saves'], refresh);
   io.use(async (_socket, next) => {
     try { await engine.refresh(); next(); }
     catch (err) { console.error('Room read', err.name); next(new Error('Speicher nicht erreichbar.')); }
@@ -444,8 +444,13 @@ app.get('/api/gm/questions', (_req,res) => {
   res.set('Cache-Control','private, no-store').json(engine.questions.filter(q => q.answer === null));
 });
 
-app.get('/api/gm/state', (_req, res) => {
-  res.json(engine.getFullStateForGM());
+app.get('/api/gm/state', (req, res) => {
+  res.json(req.query.compact === '1' ? engine.getTurnStateForGM() : engine.getFullStateForGM());
+});
+
+app.get('/api/gm/look-up', async (req, res) => {
+  try { res.json(await engine.lookUp(req.query.query)); }
+  catch (err) { res.status(400).json({ error: err.message }); }
 });
 
 function gmRoute(handler) {
@@ -576,7 +581,9 @@ const bindPush = installPush(app,engine,cloud);
 const bindPlayerGm = installPlayerGm(io, engine, cloud);
 // Socket.io handling
 io.on('connection', (socket) => {
-  socket.on('screen:register', () => {
+  socket.on('screen:register', async () => {
+    // A new cloud instance starts empty. Load the room before showing it.
+    if (cloud) await engine.refresh().catch(err => console.error('Screen sync',err.name));
     socket.join('screen');
     socket.emit('state:public', engine.getPublicState());
   });
@@ -819,6 +826,15 @@ io.on('connection', (socket) => {
       const id = socket.data.playerId;
       const player = engine.pausePlayer(id, payload.paused);
       cb?.({ ok: true, player, state: engine.getPlayerState(id) });
+    } catch (err) {
+      cb?.({ ok: false, error: err.message });
+    }
+  });
+
+  onPlayer('player:pause_absent', (engine, payload, cb) => {
+    try {
+      engine.pauseAbsentPlayer(socket.data.playerId, payload.targetId);
+      cb?.({ ok: true });
     } catch (err) {
       cb?.({ ok: false, error: err.message });
     }

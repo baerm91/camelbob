@@ -244,10 +244,10 @@ window.createPhonePlay = function(socket, toast, showTurn) {
     state = game;
     if (!same) push.checked = localStorage.getItem(pushed) === binding(game);
     sound.setMood(game.scene?.mood);
-    const active = game.party.filter(p => p.connected && !p.paused);
+    const active = game.party.filter(p => p.awaited);
     const rollers = active.filter(p => p.hasPendingRoll);
     const waiting = active.filter(p => !p.hasPendingAction);
-    const names = list => list.map(p => p.id === game.player.id ? 'Du' : p.name).join(', ');
+    const names = list => list.map(p => p.id === game.player.id ? 'Du' : p.name + (p.connected ? '' : ' (offline)')).join(', ');
     el('turn-status').textContent = !active.length ? 'Niemand ist gerade aktiv.' :
       rollers.length ? 'Würfelprobe offen · ' + names(rollers) :
       waiting.length ? 'Am Zug · ' + names(waiting) :

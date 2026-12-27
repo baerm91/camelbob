@@ -65,7 +65,7 @@ test('ChatGPT OAuth: discovery, consent, PKCE, refresh, replay and GM tools',asy
   await c.connect(new StreamableHTTPClientTransport(new URL(base+'/mcp'),{requestInit:{headers:auth}}));
   const descriptors=(await c.listTools()).tools;
   const tools=descriptors.map(t=>t.name);
-  assert.equal(tools.length,14);
+  assert.equal(tools.length,15);
   assert.deepEqual(descriptors.find(t=>t.name==='attach_artwork')._meta['openai/fileParams'],['file']);
   assert(!tools.includes('reset_game'));
   const r=await c.callTool({name:'get_game_state',arguments:{}});

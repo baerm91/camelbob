@@ -1256,7 +1256,7 @@
     el.partyEmpty.classList.add('hidden');
     el.partyGrid.classList.remove('hidden');
 
-    const activePlayers = players.filter((p) => p.connected && !p.paused);
+    const activePlayers = players.filter((p) => p.awaited);
     const readyCount = activePlayers.filter((p) => p.hasPendingAction).length;
     if (activePlayers.length > 0 && readyCount > 0) {
       el.partyReadyBadge.textContent = `${readyCount}/${activePlayers.length} Bereit`;
@@ -1746,6 +1746,7 @@
           status: el.gmNarStatus.value,
           speak: el.gmNarSpeak.checked,
           clearActions: el.gmNarClear.checked,
+          skipWaiting: true,
           suggestedOptions,
           imageUrl: imageUrl || undefined
         });
@@ -2004,8 +2005,8 @@
     });
 
     socket.on('event:narration', (entry) => {
-      if (!entry) return;
-      renderScene(entry);
+      if (!entry || entry.timestamp < (currentState?.scene?.updatedAt || 0)) return;
+      renderScene({ ...entry, updatedAt: entry.timestamp });
       if (entry.speak !== false && tts.autoSpeak) {
         speakScene(entry);
       }

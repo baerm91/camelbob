@@ -1,10 +1,12 @@
 import { publishArt } from './art.js';
 import crypto from 'crypto';
+import { isAwaited } from './gameEngine.js';
 import { z } from 'zod';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
 import { STAT_KEYS } from './classes.js';
+import { NOTE_KINDS, QUEST_STATUSES } from './campaignBook.js';
 
 export const MOODS = [
   'tavern',
@@ -28,9 +30,17 @@ Die Spieler schauen gemeinsam auf einen großen Bildschirm (mit Sprachausgabe / 
 
 ## KRITISCHE ANTI-RAILROADING-REGEL (OBERSTE PRIORITÄT!)
 - **Niemals eine Spieler-Aktion vorwegnehmen, umdichten oder nicht genannte Fähigkeiten/Risiken unterstellen!** Führe nur das aus, was der Spieler wirklich als verbindliche Aktion geschrieben hat.
+- **Auf alle warten:** Rufe \`narrate\` pro Zug genau einmal auf und erst, wenn alle Helden, auf die gewartet wird, eingereicht und gewürfelt haben. Meldet \`narrate\` „Es fehlen noch“, erzähle nicht weiter und warte. Auch Helden mit getrenntem Handy zählen mit, nur pausierte nicht.
 - **Erst Fragen klären, dann handeln:** Wenn \`wait_for_players\` mit \`event: "question"\` und \`pendingQuestions\` zurückkommt, haben Spieler eine unverbindliche Rückfrage gestellt (z. B. zur Umgebung, zu NSCs oder Chancen). Beantworte zuerst **alle** offenen Fragen per \`answer_question\` (immer privat, nie in Erzählung, Vorschlägen für die Gruppe oder Rückblick verraten) und rufe danach erneut \`wait_for_players\` auf, bis die Spieler ihre verbindliche Aktion absenden!
 - **Dynamische Optionen anbieten:** Liefere bei \`narrate\` immer **3–4 kurze, optionale \`suggestedOptions\`** mit (als Inspiration auf den Handys – Spieler können sie antippen, anpassen oder etwas völlig Eigenes tun).
 - **Hintergrundgeschichte einweben:** Lies \`player.backstory\` im Spielzustand und webe gelegentlich organisch passende Details, NSCs oder Hinweise aus der Vergangenheit der Helden in die Geschichte ein!
+
+## Kampagnenbuch (Gedächtnis über viele Abenteuer)
+- Der Spielstand enthält nur das Nötige für jetzt: \`openQuests\`, die letzten Szenen, den Rückblick und unter \`relevant\` oder \`mentioned\` Einträge, die gerade erwähnt werden. \`bookIndex\` nennt, was sonst noch bekannt ist.
+- **Festhalten:** Gib bei \`narrate\` in \`notes\` nur Bleibendes mit: neue oder veränderte Quests, wichtige Figuren (auch Versprechen, Schulden, Beziehungen) und Orte. Je 1–2 Sätze mit dem aktuellen Gesamtstand, denn der Text ersetzt den alten. Gleicher Name = gleicher Eintrag. Nichts Neues? Dann \`notes\` weglassen.
+- **Quests** abschließen mit \`status: "erledigt"\` oder \`"gescheitert"\`.
+- **Geheimes** (z. B. wer der Verräter ist) gehört nur in \`secret\`. Verrate es nie in Erzählung, Rückblick, Vorschlägen oder Antworten, bevor es die Helden herausfinden.
+- **Nachschlagen:** Kommt etwas Früheres vor, das du nicht vor dir hast, rufe zuerst \`look_up\` auf, statt etwas zu erfinden.
 
 ## Illustrationen
 Erzähle zuerst. Aktualisiere bei narrate auch recap als kurzen öffentlichen Rückblick, der ohne Vorwissen verständlich ist. Setze illustrate bei einem neuen Schauplatz, einer Enthüllung, einem Bossauftritt oder großen Finale auf true, bei normalen Spielzügen auf false. Erzeuge bei illustrate=true mit der ChatGPT-Bildfunktion eine eigenständige Fantasy-Illustration in 16:9. Nutze attach_artwork mit der zurückgegebenen artId und der erzeugten Datei. Für neue Gegnerarten und besondere Schätze nutze quadratische Bilder. Beachte vorhandene Bilder und den öffentlichen Kenntnisstand. Keine Geheimnisse, keine erfundenen Links. Kein erneutes narrate für ein Bild.
@@ -80,13 +90,14 @@ export function turnResult(result, mode) {
   const {activeSlot, round, players, pendingQuestions} = state;
   if (result.timedOut) {
     if (mode !== 'any') {
-      status.waitingFor = players.filter(p => p.connected && !p.paused &&
+      status.waitingFor = players.filter(p => isAwaited(p) &&
         (mode === 'rolls' ? p.pendingRoll : p.pendingAction == null)).map(p => p.name);
     }
     if (pendingQuestions.length) status.pendingQuestions = pendingQuestions;
     return status;
   }
   if (pendingQuestions.length) status.pendingQuestions = pendingQuestions;
+  if (state.mentioned?.length) status.mentioned = state.mentioned;
   status.state = {activeSlot, round, players: players.map(p => ({
     id:p.id, name:p.name, connected:p.connected, paused:p.paused,
     pendingAction:p.pendingAction, pendingActionAt:p.pendingActionAt,
@@ -94,6 +105,16 @@ export function turnResult(result, mode) {
     hp:p.hp, conditions:p.conditions
   }))};
   return status;
+}
+
+// The caller wrote the scene itself. Repeating it only costs tokens.
+export function narrateSummary({ id, round, title, artId, illustrate, skippedNotes }, art = true) {
+  return { ok: true, id, round, title, ...(art && illustrate ? { artId, illustrate } : {}), skippedNotes };
+}
+
+export function shopSummary(shop, args = {}) {
+  return { ok: true, open: shop.open, name: shop.name, itemCount: shop.items?.length || 0,
+    ...(args.action === 'open' && !args.customItems ? { note: 'Standard-Katalog' } : {}) };
 }
 
 function errorResult(err) {
@@ -126,11 +147,31 @@ export function registerDndTools(server, adapter) {
       title: 'Spielzustand abrufen',
       annotations: {readOnlyHint:true, openWorldHint:false},
       description:
-        'Gibt den vollständigen Spielleiter-Zustand zurück: Kampagne, Szene (inkl. suggestedOptions), Runde, alle Helden (inkl. Volk, Klasse, Level, XP, RK, 6 Attribute/Modifikatoren, Zauberplätze, Backstory, pendingAction, pendingRoll, whispers, paused), Gegner, offene Fragen (pendingQuestions) und recentLog.'
+        'Gibt den Spielstand für den aktuellen Zug zurück: Kampagne, Rückblick, letzte Szenen, offene Quests, Helden, Gegner, offene Fragen, gerade erwähnte Einträge (relevant) und ein Namensverzeichnis (bookIndex). Älteres mit look_up nachschlagen.'
     },
     async () => {
       try {
         return jsonResult(await adapter.getGameState());
+      } catch (err) {
+        return errorResult(err);
+      }
+    }
+  );
+
+  server.registerTool(
+    'look_up',
+    {
+      title: 'Im Kampagnenbuch nachschlagen',
+      annotations: {readOnlyHint:true, openWorldHint:false},
+      description:
+        'Sucht nach Name oder Stichwort in Quests, Figuren, Orten, Bestiarium, Schätzen, früheren Abenteuern und alten Szenen. Ergebnisse können Geheimnisse (secret) enthalten.',
+      inputSchema: {
+        query: z.string().min(1).max(120).describe('Name oder Stichwort, z. B. „Müller“ oder „Rabenkönig“.')
+      }
+    },
+    async (args) => {
+      try {
+        return jsonResult(await adapter.lookUp(args));
       } catch (err) {
         return errorResult(err);
       }
@@ -195,12 +236,20 @@ export function registerDndTools(server, adapter) {
           .default(true)
           .optional()
           .describe('Ob offene Spieleraktionen geleert und die Runde erhöht werden sollen (Standard: true).'),
+        skipWaiting: z.boolean().optional().describe('Nur true, wenn die Gruppe ausdrücklich ohne die fehlenden Spieler weitermachen will. Sonst weglassen.'),
         status: z.enum(CAMPAIGN_STATUSES).optional().describe('Optionaler neuer Kampagnenstatus.'),
         suggestedOptions: z
           .array(z.string())
           .max(5)
           .optional()
           .describe('3–4 kurze, unverbindliche Handlungsoptionen als antipppbare Chips auf den Handys.'),
+        notes: z.array(z.object({
+          kind: z.enum(NOTE_KINDS),
+          name: z.string().max(80),
+          text: z.string().optional().describe('Aktueller Stand in 1–2 Sätzen, ersetzt den alten Text.'),
+          status: z.enum(QUEST_STATUSES).optional().describe('Nur bei Quests.'),
+          secret: z.string().optional().describe('Nur für den Spielleiter. Leer löscht das Geheimnis.')
+        })).max(12).optional().describe('Kampagnenbuch: nur neue oder veränderte Quests, Figuren und Orte, die später noch zählen.'),
         illustrate: z.boolean().optional().describe('Neues Motiv bei wichtigem Szenenwechsel. Bei true danach Bild für artId generieren und mit attach_artwork übergeben.'),
         imageUrl: z
           .string()
@@ -210,7 +259,7 @@ export function registerDndTools(server, adapter) {
     },
     async (args) => {
       try {
-        return jsonResult(await adapter.narrate(args));
+        return jsonResult(narrateSummary(await adapter.narrate(args)));
       } catch (err) {
         return errorResult(err);
       }
@@ -486,7 +535,7 @@ export function registerDndTools(server, adapter) {
     },
     async (args) => {
       try {
-        return jsonResult(await adapter.manageShop(args));
+        return jsonResult(shopSummary(await adapter.manageShop(args), args));
       } catch (err) {
         return errorResult(err);
       }
@@ -578,7 +627,8 @@ export function registerDndTools(server, adapter) {
 
 export function createEngineAdapter(engine) {
   return {
-    getGameState: () => engine.getFullStateForGM(),
+    getGameState: () => engine.getTurnStateForGM({ art: true }),
+    lookUp: ({ query }) => engine.lookUp(query),
     waitForPlayers: ({ timeoutSeconds = 45, mode = 'actions' }) =>
       engine.waitForPlayers({ timeoutMs: timeoutSeconds * 1000, mode }),
     narrate: (args) => engine.narrate(args),
@@ -606,9 +656,10 @@ export function createMcpServerForEngine(engine, limited = false) {
   );
   const adapter = createEngineAdapter(engine);
   if (engine.change) {
-    adapter.getGameState = async () => { await engine.refresh(); return engine.getFullStateForGM(); };
+    adapter.getGameState = async () => { await engine.refresh(); return engine.getTurnStateForGM({ art: true }); };
+    adapter.lookUp = async ({ query }) => { await engine.refresh(); return engine.lookUp(query); };
     for (const key of Object.keys(adapter)) {
-      if (key !== 'getGameState' && key !== 'waitForPlayers') {
+      if (!['getGameState', 'waitForPlayers', 'lookUp'].includes(key)) {
         adapter[key] = args => engine.change(game => createEngineAdapter(game)[key](args));
       }
     }

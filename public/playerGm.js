@@ -52,7 +52,8 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
     sessionKey: 'camelbob.gm.sessionKey',
     savedKey: 'camelbob.gm.savedKey',
     leaseId: 'camelbob.gm.leaseId',
-    active: 'camelbob.gm.active'
+    active: 'camelbob.gm.active',
+    usage: 'camelbob.gm.usage'
   };
 
   const PRIORITY = { question: 4, rolls: 3, actions: 2, manual: 1 };
@@ -629,7 +630,11 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
   });
   runNowBtn.addEventListener('click', () => {
     if (!active) return;
-    runGmTurn('manual');
+    const missing = gameState?.campaign?.status === 'lobby' ? [] : (gameState?.party || [])
+      .filter((p) => p.awaited && (p.hasPendingRoll || !p.hasPendingAction));
+    const skipWaiting = missing.length > 0;
+    if (skipWaiting && !confirm(`Noch nicht fertig: ${missing.map((p) => p.name).join(', ')}. Trotzdem weitererzählen?`)) return;
+    runGmTurn('manual', skipWaiting);
   });
 
   function scheduleTurn(reason, delay = 800) {
@@ -645,22 +650,45 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
     }, delay);
   }
 
-  function compactStateForPrompt(s) {
-    return {
-      activeSlot: s.activeSlot,
-      campaign: s.campaign,
-      recap: s.recap,
-      recentScenes: s.recentScenes,
-      scene: s.scene,
-      round: s.round,
-      players: s.players,
-      enemies: s.enemies,
-      shop: s.shop,
-      bestiary: s.bestiary,
-      chronicle: s.chronicle,
-      pendingQuestions: s.pendingQuestions,
-      recentLog: s.recentLog
-    };
+  // Requests that repeat known text are cheaper, so show what a turn really used.
+  const usageEl = el('gm-usage');
+  const formatTokens = (n) => n.toLocaleString('de-DE');
+
+  function addUsage(turn, usage) {
+    turn.requests++;
+    if (!usage) return;
+    const anthropic = usage.input_tokens !== undefined;
+    const cached = anthropic
+      ? usage.cache_read_input_tokens || 0
+      : usage.prompt_tokens_details?.cached_tokens || 0;
+    turn.sent += anthropic
+      ? usage.input_tokens + cached + (usage.cache_creation_input_tokens || 0)
+      : usage.prompt_tokens || 0;
+    turn.cached += cached;
+    turn.received += (anthropic ? usage.output_tokens : usage.completion_tokens) || 0;
+  }
+
+  function showUsage(turn) {
+    if (!usageEl || !turn.requests) return;
+    if (!turn.sent) {
+      usageEl.textContent = 'Dieser Anbieter meldet keinen Tokenverbrauch.';
+      return;
+    }
+    const total = Number(sessionStorage.getItem(KEYS.usage) || 0) + turn.sent + turn.received;
+    sessionStorage.setItem(KEYS.usage, String(total));
+    usageEl.textContent =
+      `Letzter Zug: ${formatTokens(turn.sent)} Tokens gesendet` +
+      (turn.cached ? ` (${formatTokens(turn.cached)} davon vergünstigt aus dem Zwischenspeicher)` : '') +
+      `, ${formatTokens(turn.received)} erhalten, ${turn.requests} ${turn.requests === 1 ? 'Anfrage' : 'Anfragen'}. ` +
+      `Seit dem Öffnen: ${formatTokens(total)}.`;
+  }
+
+  // Narrating, requesting rolls or answering the last question completes the turn.
+  // Another request would only fetch a closing remark that nobody sees.
+  function turnComplete(turn, results) {
+    if (results.some((r) => !r.ok)) return false;
+    if (turn.openQuestions > 0) return turn.answered >= turn.openQuestions;
+    return turn.narrated || results.some((r) => r.name === 'request_roll');
   }
 
   function turnDirective(task, s) {
@@ -671,7 +699,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
       return 'Alle angeforderten Würfelproben wurden abgeschlossen (siehe lastRoll bei den Helden). Wende die Ergebnisse mit den passenden Werkzeugen an (z. B. update_player, manage_enemies, award_xp, whisper_player) und erzähle die nächste Szene mit narrate (inkl. recap und 3–4 suggestedOptions).';
     }
     if (task === 'actions') {
-      return 'Alle aktiven Spieler haben ihre verbindliche Aktion eingereicht (pendingAction). Prüfe, ob Proben nötig sind (dann request_roll und NICHT auflösen), oder wende die Konsequenzen an und erzähle die nächste Szene mit narrate (inkl. recap und 3–4 suggestedOptions).';
+      return 'Alle aktiven Spieler haben ihre verbindliche Aktion eingereicht (pendingAction). Wurde seit der letzten Szene schon gewürfelt, gilt lastRoll. Prüfe, ob weitere Proben nötig sind (dann request_roll und NICHT auflösen), oder wende die Konsequenzen an und erzähle die nächste Szene mit narrate (inkl. recap und 3–4 suggestedOptions).';
     }
     if (s.campaign?.status === 'lobby') {
       return 'Die Partie ist noch in der Lobby. Prüfe den Zustand, setze ggf. Kampagnentitel und Setting mit set_campaign und eröffne das Abenteuer mit narrate (inkl. prologue, recap, mood und 3–4 suggestedOptions).';
@@ -713,8 +741,9 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
       signal,
       body: JSON.stringify({
         model,
-        max_tokens: 2048,
-        system,
+        max_tokens: 4096,
+        // Rules and tools never change, so keep them cached between turns.
+        system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral', ttl: '1h' } }],
         messages,
         tools
       })
@@ -722,6 +751,8 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
     if (!res.ok) throw new Error(formatHttpError(res.status, await safeReadText(res)));
     return res.json();
   }
+
+  const READ_ONLY = new Set(['get_game_state', 'look_up']);
 
   function safeParseArgs(raw) {
     if (raw && typeof raw === 'object') return raw;
@@ -732,8 +763,18 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
     }
   }
 
-  async function execTool(name, args) {
-    const reply = await socket.timeout(15000).emitWithAck('gm:tool', { leaseId, name, args });
+  async function execTool(name, args, turn) {
+    if (name === 'narrate' && turn.narrated) {
+      return { ok: false, error: 'In diesem Zug wurde bereits erzählt. Beende den Zug und warte auf die Spieler.' };
+    }
+    const reply = await socket.timeout(15000).emitWithAck('gm:tool', { leaseId, name, args, skipWaiting: turn.skipWaiting });
+    if (name === 'narrate' && reply?.ok) turn.narrated = true;
+    if (name === 'answer_question' && reply?.ok) turn.answered++;
+    if (reply?.code === 'WAITING') {
+      // Someone joined or came back meanwhile. The next complete round starts a new turn.
+      lastAutoKey = '';
+      turn.waiting = reply.error;
+    }
     if (reply?.code === 'NOT_HOST') {
       deactivateLocal(reply.error || 'Spielleitung wurde übernommen.', false);
       return { aborted: true };
@@ -741,7 +782,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
     return reply;
   }
 
-  async function runGmTurn(reason) {
+  async function runGmTurn(reason, skipWaiting = false) {
     if (!active || !leaseId || !spec || running) return;
     if (!socket.connected) {
       setFeedback('Keine Verbindung zum Spielserver.', true);
@@ -757,6 +798,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
       return;
     }
 
+    const turn = { skipWaiting, narrated: false, waiting: '', openQuestions: 0, answered: 0, requests: 0, sent: 0, cached: 0, received: 0 };
     running = true;
     queuedReason = null;
     abortCtrl = new AbortController();
@@ -776,18 +818,18 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
 
       const s = stateReply.state;
       const pendingQuestions = Array.isArray(s.pendingQuestions) ? s.pendingQuestions : [];
-      const activePlayers = (s.players || []).filter((p) => p.connected && !p.paused);
+      const activePlayers = (s.players || []).filter((p) => p.awaited);
       const pendingRolls = activePlayers.filter((p) => p.pendingRoll);
       const allActed = activePlayers.length > 0 && activePlayers.every((p) => p.pendingAction !== null);
 
       let task = null;
       if (pendingQuestions.length > 0) task = 'question';
-      else if (reason === 'rolls') task = pendingRolls.length === 0 ? 'rolls' : null;
+      else if (reason === 'rolls') task = pendingRolls.length === 0 && allActed ? 'rolls' : null;
       else if (reason === 'actions') task = pendingRolls.length === 0 && allActed ? 'actions' : null;
       else task = 'manual';
 
       if (!task) {
-        setFeedback('Kein Spielleiter-Zug fällig.');
+        setFeedback('Warte noch auf Aktionen oder Würfe der Gruppe.');
         return;
       }
 
@@ -796,7 +838,8 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
       const userText =
         turnDirective(task, s) +
         '\n\nAktueller Spielstand (JSON):\n' +
-        JSON.stringify(compactStateForPrompt(s));
+        JSON.stringify(s);
+      if (task === 'question') turn.openQuestions = pendingQuestions.length;
 
       let didMutate = false;
       let nudged = false;
@@ -819,11 +862,12 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
             tools: anthropicTools,
             signal: abortCtrl.signal
           });
+          addUsage(turn, data?.usage);
           const content = Array.isArray(data?.content) ? data.content : [];
           messages.push({ role: 'assistant', content });
           const uses = content.filter((b) => b?.type === 'tool_use');
           if (!uses.length) {
-            if (!didMutate && !nudged && step === 0) {
+            if (!didMutate && !nudged) {
               nudged = true;
               messages.push({
                 role: 'user',
@@ -834,11 +878,14 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
             break;
           }
           const toolResults = [];
+          const results = [];
           for (const use of uses) {
-            const reply = await execTool(use.name, use.input || {});
+            const reply = await execTool(use.name, use.input || {}, turn);
             if (reply?.aborted) return;
+            if (turn.waiting) return setFeedback(turn.waiting);
             toolCount++;
-            if (reply?.ok && use.name !== 'get_game_state') didMutate = true;
+            results.push({ name: use.name, ok: Boolean(reply?.ok) });
+            if (reply?.ok && !READ_ONLY.has(use.name)) didMutate = true;
             toolResults.push({
               type: 'tool_result',
               tool_use_id: use.id,
@@ -846,6 +893,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
               content: JSON.stringify(reply?.ok ? reply.result : { error: reply?.error || 'Fehler' })
             });
           }
+          if (turnComplete(turn, results)) break;
           messages.push({ role: 'user', content: toolResults });
         }
       } else {
@@ -863,13 +911,14 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
             tools: spec.tools,
             signal: abortCtrl.signal
           });
+          addUsage(turn, data?.usage);
           const choiceMsg = data?.choices?.[0]?.message;
           if (!choiceMsg) break;
           // Push verbatim so Gemini's extra_content.google.thought_signature stays intact.
           messages.push(choiceMsg);
           const calls = Array.isArray(choiceMsg.tool_calls) ? choiceMsg.tool_calls : [];
           if (!calls.length) {
-            if (!didMutate && !nudged && step === 0) {
+            if (!didMutate && !nudged) {
               nudged = true;
               messages.push({
                 role: 'user',
@@ -879,10 +928,12 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
             }
             break;
           }
+          const results = [];
           for (const tc of calls) {
             const name = tc?.function?.name;
             const parsedArgs = safeParseArgs(tc?.function?.arguments);
             if (!parsedArgs) {
+              results.push({ name, ok: false });
               messages.push({
                 role: 'tool',
                 tool_call_id: tc.id,
@@ -890,16 +941,19 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
               });
               continue;
             }
-            const reply = await execTool(name, parsedArgs);
+            const reply = await execTool(name, parsedArgs, turn);
             if (reply?.aborted) return;
+            if (turn.waiting) return setFeedback(turn.waiting);
             toolCount++;
-            if (reply?.ok && name !== 'get_game_state') didMutate = true;
+            results.push({ name, ok: Boolean(reply?.ok) });
+            if (reply?.ok && !READ_ONLY.has(name)) didMutate = true;
             messages.push({
               role: 'tool',
               tool_call_id: tc.id,
               content: JSON.stringify(reply?.ok ? reply.result : { error: reply?.error || 'Fehler' })
             });
           }
+          if (turnComplete(turn, results)) break;
         }
       }
 
@@ -912,6 +966,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
     } catch (err) {
       setFeedback(formatFetchError(err), true);
     } finally {
+      showUsage(turn);
       abortCtrl = null;
       running = false;
       renderStatus();
@@ -926,15 +981,15 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
   function maybeAutoTrigger(forceResetKey = false) {
     if (!active || paused || !autoRunEl.checked || !gameState) return;
     if (forceResetKey) lastAutoKey = '';
-    const party = (gameState.party || []).filter((p) => p.connected && !p.paused);
-    const pendingRolls = party.filter((p) => p.hasPendingRoll);
-    const nowRollIds = new Set(pendingRolls.map((p) => p.id));
+    const party = (gameState.party || []).filter((p) => p.awaited);
+    const nowRollIds = new Set(party.filter((p) => p.hasPendingRoll).map((p) => p.pendingRollId));
+    const allActed = party.length > 0 && party.every((p) => p.hasPendingAction);
 
-    const hadPendingRolls = prevPendingRollIds.size > 0;
+    const rolled = [...prevPendingRollIds].sort().join(',');
     prevPendingRollIds = nowRollIds;
 
-    if (hadPendingRolls && nowRollIds.size === 0 && party.length > 0) {
-      const key = `rolls:${gameState.activeSlot}:${gameState.round}:${gameState.narrationId || ''}`;
+    if (rolled && nowRollIds.size === 0 && allActed) {
+      const key = `rolls:${gameState.activeSlot}:${gameState.round}:${gameState.narrationId || ''}:${rolled}`;
       if (key !== lastAutoKey) {
         lastAutoKey = key;
         scheduleTurn('rolls');
@@ -942,7 +997,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
       return;
     }
 
-    if (party.length > 0 && nowRollIds.size === 0 && party.every((p) => p.hasPendingAction)) {
+    if (allActed && nowRollIds.size === 0) {
       const key = `actions:${gameState.activeSlot}:${gameState.round}:${gameState.narrationId || ''}:${party.map((p) => p.id).sort().join(',')}`;
       if (key !== lastAutoKey) {
         lastAutoKey = key;

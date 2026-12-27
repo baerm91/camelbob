@@ -1000,6 +1000,7 @@
     }
     renderHeader();
     renderActionTab();
+    renderPartyStatus();
     renderHeroTab();
     renderWhispersTab();
     if (state.shopModal.open) renderShopModalItems();
@@ -1033,7 +1034,7 @@
     els.headerShopBanner.classList.toggle('hidden', !shopOpen);
     if (shopOpen) {
       const shopName = state.gameState.shop.name || 'Händler';
-      els.headerShopText.textContent = `${shopName} ist geöffnet! Tippen zum Einkaufen`;
+      els.headerShopText.textContent = `${shopName} ist geöffnet! Tippen zum Handeln`;
     } else if (state.shopModal.open) {
       closeShopModal();
     }
@@ -1212,6 +1213,58 @@
     });
   }
 
+  function renderPartyStatus() {
+    const { player, party, campaign } = state.gameState;
+    const started = !['lobby', 'ended'].includes(campaign?.status);
+    const partyList = Array.isArray(party) ? party : [];
+    els.partyCount.textContent = String(partyList.length);
+    els.partyList.innerHTML = partyList
+      .map((m) => {
+        const isMe = m.id === player.id;
+        const badges = [];
+        if (m.paused) {
+          badges.push('<span class="party-badge paused">⏸ Pause</span>');
+        } else {
+          if (m.connected === false) {
+            badges.push('<span class="party-badge offline">Offline</span>');
+          }
+          if (m.hasPendingRoll) badges.push('<span class="party-badge open">🎲 Würfelt</span>');
+          else if (m.hasPendingAction) badges.push('<span class="party-badge ready">✓ Eingereicht</span>');
+          else if (started) badges.push('<span class="party-badge open">⏳ Noch offen</span>');
+        }
+        const sub = m.raceName
+          ? `Lv ${m.level || 1} · ${m.raceName} · ${m.className || ''}`
+          : `Lv ${m.level || 1} · ${m.className || ''}`;
+        return `
+          <div class="party-row ${isMe ? 'is-me' : ''}">
+            <div class="party-left">
+              <span class="party-icon">${escapeHtml(m.icon || '🛡️')}</span>
+              <div>
+                <div class="party-name">${escapeHtml(m.name)}${isMe ? ' (Du)' : ''}</div>
+                <div class="party-class">${escapeHtml(sub)}</div>
+              </div>
+            </div>
+            <div class="party-right">
+              <span>❤️ ${m.hp}/${m.maxHp}</span>
+              ${badges.join('')}
+            </div>
+            ${!isMe && !m.paused && m.connected === false
+              ? `<button type="button" class="btn-chip-inline party-pause-btn" data-id="${escapeHtml(m.id)}">⏸ Ohne ${escapeHtml(m.name)} weiter</button>`
+              : ''}
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  function pauseAbsentHero(targetId) {
+    const hero = state.gameState?.party?.find((m) => m.id === targetId);
+    if (!hero || !confirm(`${hero.name} pausieren? Die Gruppe wartet dann nicht mehr, bis ${hero.name} wieder mitspielt.`)) return;
+    socket.emit('player:pause_absent', { targetId }, (res) => {
+      if (!res?.ok) showToast({ icon: '⚠️', title: 'Nicht pausiert', message: res?.error || 'Bitte erneut versuchen.', type: 'error' });
+    });
+  }
+
   function renderHeroTab() {
     const { player, party } = state.gameState;
 
@@ -1377,45 +1430,6 @@
 
     // Inventory & Equipped Slots (Diablo-Style)
     renderEquippedAndBackpack(player);
-
-    // Party
-    const partyList = Array.isArray(party) ? party : [];
-    els.partyCount.textContent = String(partyList.length);
-    els.partyList.innerHTML = partyList
-      .map((m) => {
-        const isMe = m.id === player.id;
-        let badge = '';
-        if (m.paused) {
-          badge = '<span class="party-badge paused">⏸ Pause</span>';
-        } else if (m.connected === false) {
-          badge = '<span class="party-badge offline">Offline</span>';
-        } else if (m.hasPendingRoll) {
-          badge = '<span class="party-badge">Würfelt</span>';
-        } else if (m.hasPendingAction) {
-          badge = '<span class="party-badge ready">✓ Bereit</span>';
-        } else {
-          badge = '<span class="party-badge">Am Zug</span>';
-        }
-        const sub = m.raceName
-          ? `Lv ${m.level || 1} · ${m.raceName} · ${m.className || ''}`
-          : `Lv ${m.level || 1} · ${m.className || ''}`;
-        return `
-          <div class="party-row ${isMe ? 'is-me' : ''}">
-            <div class="party-left">
-              <span class="party-icon">${escapeHtml(m.icon || '🛡️')}</span>
-              <div>
-                <div class="party-name">${escapeHtml(m.name)}${isMe ? ' (Du)' : ''}</div>
-                <div class="party-class">${escapeHtml(sub)}</div>
-              </div>
-            </div>
-            <div class="party-right">
-              <span>❤️ ${m.hp}/${m.maxHp}</span>
-              ${badge}
-            </div>
-          </div>
-        `;
-      })
-      .join('');
 
     // Adventure Chronicle
     renderChronicleSection(Array.isArray(state.gameState.chronicle) ? state.gameState.chronicle : []);
@@ -1797,14 +1811,14 @@
     });
   }
 
-  function sellBackpackItem(itemName, btnEl) {
+  function sellBackpackItem(itemName, btnEl, errorEl = els.inspectorError) {
     if (!state.playerId) return;
     if (btnEl) btnEl.disabled = true;
-    showError(els.inspectorError, '');
+    showError(errorEl, '');
     socket.emit('player:sell_item', { playerId: state.playerId, itemName }, (res) => {
       if (btnEl) btnEl.disabled = false;
       if (!res || !res.ok) {
-        showError(els.inspectorError, res?.error || 'Verkauf fehlgeschlagen.');
+        showError(errorEl, res?.error || 'Verkauf fehlgeschlagen.');
         return;
       }
       closeItemInspector();
@@ -2188,6 +2202,8 @@
     if (!shop || !shop.open) return;
 
     state.shopModal.open = true;
+    state.shopModal.mode = 'buy';
+    state.shopModal.confirmSell = null;
     showError(els.shopError, '');
     els.shopModalTitle.textContent = shop.name || 'Wandernder Händler';
     if (shop.greeting) {
@@ -2214,7 +2230,15 @@
     const gold = player.gold ?? 0;
     els.shopPlayerGold.textContent = String(gold);
 
-    const allItems = Array.isArray(shop.items) && shop.items.length ? shop.items : state.shopCatalog;
+    const selling = state.shopModal.mode === 'sell';
+    els.shopModal.querySelectorAll('.shop-mode').forEach((btn) => {
+      const active = btn.dataset.mode === state.shopModal.mode;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+    const allItems = selling
+      ? player.inventoryDetailed || []
+      : Array.isArray(shop.items) && shop.items.length ? shop.items : state.shopCatalog;
     const cat = state.shopModal.category;
     const filtered = cat === 'alle' ? allItems : allItems.filter((it) => it.category === cat);
 
@@ -2223,7 +2247,13 @@
     });
 
     if (filtered.length === 0) {
-      els.shopItemsList.innerHTML = '<div class="qa-pending">Keine Artikel in dieser Kategorie.</div>';
+      els.shopItemsList.innerHTML = `<div class="qa-pending">${
+        selling && !allItems.length ? 'Dein Rucksack ist leer.' : 'Keine Artikel in dieser Kategorie.'}</div>`;
+      return;
+    }
+
+    if (selling) {
+      renderSellItems(filtered);
       return;
     }
 
@@ -2264,6 +2294,44 @@
     els.shopItemsList.querySelectorAll('.shop-buy-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         buyShopItem(btn.dataset.itemId, btn, false);
+      });
+    });
+  }
+
+  function renderSellItems(items) {
+    els.shopItemsList.innerHTML = items
+      .map((item, idx) => {
+        const price = Math.max(1, item.sellPrice || Math.floor((item.price || 10) * 0.5));
+        const confirming = state.shopModal.confirmSell === item.index;
+        return `
+          <div class="shop-item-card rarity-${escapeHtml(item.rarity || 'common')}">
+            <button type="button" class="shop-item-info" data-idx="${idx}">
+              <div class="shop-item-name">${escapeHtml(item.icon || '🎒')} ${escapeHtml(item.name)}</div>
+              <div class="shop-item-desc">${item.equippedSlot ? '<strong>Ausgerüstet</strong> · ' : ''}${escapeHtml(item.description || '')}</div>
+            </button>
+            <div class="shop-item-action">
+              <span class="shop-price">+${price} 🪙</span>
+              <button type="button" class="shop-buy-btn" data-idx="${idx}">${confirming ? 'Sicher?' : 'Verkaufen'}</button>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    els.shopItemsList.querySelectorAll('.shop-item-info').forEach((btn) => {
+      btn.addEventListener('click', () => openItemInspector(items[Number(btn.dataset.idx)], 'backpack'));
+    });
+    els.shopItemsList.querySelectorAll('.shop-buy-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const item = items[Number(btn.dataset.idx)];
+        if (state.shopModal.confirmSell !== item.index) {
+          state.shopModal.confirmSell = item.index;
+          renderShopModalItems();
+          return;
+        }
+        state.shopModal.confirmSell = null;
+        showError(els.shopError, '');
+        sellBackpackItem(item.name, btn, els.shopError);
       });
     });
   }
@@ -2583,17 +2651,27 @@
     const req = state.gameState?.player?.pendingRoll;
 
     if (req) {
+      // A late update must not ask for a roll that was already made.
+      if (req.id === state.rollModal.lastResolvedId) return;
       const diceLabel = formatDiceDe(req.dice || '1d20');
       const label = req.skill || req.statLabel || req.stat || diceLabel;
       const dcText = req.dc ? ` (SG ${req.dc})` : '';
       els.pendingRollBanner.classList.remove('hidden');
       els.pendingRollBannerText.textContent = `🎲 ${label}${dcText} – Tippen zum Würfeln`;
 
-      if (state.rollModal.rollId !== req.id) {
+      // Let the player read the current result first, the next roll opens afterwards.
+      const showingResult = state.rollModal.open && (state.rollModal.rolling || state.rollModal.resolved);
+      if (state.rollModal.rollId !== req.id && !showingResult) {
         openRollModal(req);
       }
     } else {
       els.pendingRollBanner.classList.add('hidden');
+      const { open, rolling, resolved } = state.rollModal;
+      if (open && !rolling && !resolved) {
+        // The scene moved on while this phone was asleep.
+        closeRollModal();
+        state.rollModal.rollId = null;
+      }
     }
   }
 
@@ -2731,6 +2809,7 @@
     clearInterval(state.rollModal.tumbleTimer);
     state.rollModal.rolling = false;
     state.rollModal.resolved = true;
+    state.rollModal.lastResolvedId = result.id;
 
     const outcome = result.outcome || 'roll';
     const diceDe = formatDiceDe(result.dice || '1d20');
@@ -3220,10 +3299,23 @@
   // Shop modal triggers
   els.headerShopBanner.addEventListener('click', openShopModal);
   els.heroShopBtn.addEventListener('click', openShopModal);
+  els.partyList.addEventListener('click', (e) => {
+    const btn = e.target.closest('.party-pause-btn');
+    if (btn) pauseAbsentHero(btn.dataset.id);
+  });
   els.shopCloseBtn.addEventListener('click', closeShopModal);
   els.shopCategories.querySelectorAll('.shop-cat-pill').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.shopModal.category = btn.dataset.cat;
+      state.shopModal.confirmSell = null;
+      renderShopModalItems();
+    });
+  });
+  els.shopModal.querySelectorAll('.shop-mode').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.shopModal.mode = btn.dataset.mode;
+      state.shopModal.confirmSell = null;
+      showError(els.shopError, '');
       renderShopModalItems();
     });
   });
@@ -3325,7 +3417,10 @@
 
   // Roll modal buttons
   els.rollExecuteBtn.addEventListener('click', executeRoll);
-  els.rollCloseBtn.addEventListener('click', closeRollModal);
+  els.rollCloseBtn.addEventListener('click', () => {
+    closeRollModal();
+    syncPendingRoll();
+  });
 
   // ==================== INIT ====================
   initSpeechRecognition();

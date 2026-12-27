@@ -110,8 +110,8 @@ test('Player GM claim, tool allowlist, privacy, single-host lock and release (Ga
   assert.ok(claimA.prompt.includes('D&D 5e'));
 
   const toolNames = claimA.tools.map((tool) => tool.function.name);
-  assert.equal(toolNames.length, 12);
-  assert.equal(PLAYER_GM_TOOLS.length, 12);
+  assert.equal(toolNames.length, 13);
+  assert.equal(PLAYER_GM_TOOLS.length, 13);
   for (const forbidden of ['reset_game', 'attach_artwork', 'wait_for_players']) {
     assert.ok(!toolNames.includes(forbidden), `${forbidden} must not be exposed`);
   }

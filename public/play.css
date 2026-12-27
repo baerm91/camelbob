@@ -2335,6 +2335,30 @@ p {
   color: var(--text-muted);
 }
 
+.party-row {
+  flex-wrap: wrap;
+}
+
+.party-left {
+  flex: 1;
+}
+
+.party-right {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 62%;
+}
+
+.party-pause-btn {
+  flex-basis: 100%;
+  justify-content: center;
+}
+
+.party-badge.open {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+}
+
 /* ==================== WHISPERS TAB ==================== */
 .whispers-intro-card {
   border-color: rgba(167, 139, 250, 0.35);
@@ -2838,6 +2862,28 @@ p {
   border-radius: var(--radius-sm);
   background: rgba(226, 180, 90, 0.07);
   border-left: 3px solid var(--gold);
+}
+
+.shop-modes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.shop-mode {
+  min-height: 42px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-weight: 800;
+}
+
+.shop-mode.active {
+  background: var(--gold-dim);
+  border-color: var(--gold-bright);
+  color: var(--gold-bright);
 }
 
 .shop-categories {

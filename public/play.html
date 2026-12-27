@@ -227,7 +227,7 @@
     <!-- Shop Open Header Banner -->
     <button id="header-shop-banner" type="button" class="shop-banner hidden">
       <span>🛒</span>
-      <span id="header-shop-text">Händler ist geöffnet! Tippen zum Einkaufen</span>
+      <span id="header-shop-text">Händler ist geöffnet! Tippen zum Handeln</span>
     </button>
 
     <!-- Pending Roll Reminder Banner -->
@@ -378,6 +378,18 @@
               </button>
             </div>
           </div>
+        </article>
+
+        <!-- Party Status -->
+        <article class="card party-card">
+          <div class="card-title-row">
+            <h3>👥 Wer ist fertig?</h3>
+            <div class="party-head-right">
+              <button id="party-invite-btn" type="button" class="btn-chip-inline">📲 Einladen</button>
+              <span id="party-count" class="muted-count">0</span>
+            </div>
+          </div>
+          <div id="party-list" class="party-list"></div>
         </article>
       </section>
 
@@ -553,18 +565,6 @@
           <ul id="hero-inventory" class="inventory-list"></ul>
         </article>
 
-        <!-- Party Status -->
-        <article class="card party-card">
-          <div class="card-title-row">
-            <h3>👥 Gefährten</h3>
-            <div class="party-head-right">
-              <button id="party-invite-btn" type="button" class="btn-chip-inline">📲 Einladen</button>
-              <span id="party-count" class="muted-count">0</span>
-            </div>
-          </div>
-          <div id="party-list" class="party-list"></div>
-        </article>
-
         <details class="card beast-book">
           <summary>Bestiarium · <span id="beast-count">0</span></summary>
           <div id="bestiary"></div>
@@ -629,6 +629,7 @@
             </div>
           </div>
           <p id="gm-feedback" class="gm-feedback" role="status"></p>
+          <p id="gm-usage" class="gm-usage"></p>
         </article>
 
         <article id="gm-config-card" class="card gm-config-card">
@@ -799,6 +800,11 @@
       </div>
 
       <p id="shop-greeting" class="shop-greeting hidden"></p>
+
+      <div class="shop-modes" role="group" aria-label="Kaufen oder verkaufen">
+        <button type="button" class="shop-mode active" data-mode="buy" aria-pressed="true">🛒 Kaufen</button>
+        <button type="button" class="shop-mode" data-mode="sell" aria-pressed="false">💰 Verkaufen</button>
+      </div>
 
       <div id="shop-categories" class="shop-categories" role="tablist" aria-label="Shop-Kategorien">
         <button type="button" class="shop-cat-pill active" data-cat="alle">Alle</button>

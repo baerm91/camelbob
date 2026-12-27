@@ -42,7 +42,8 @@ async function apiRequest(path, { method = 'GET', body } = {}) {
 }
 
 const httpAdapter = {
-  getGameState: () => apiRequest('/api/gm/state'),
+  getGameState: () => apiRequest('/api/gm/state?compact=1'),
+  lookUp: ({ query }) => apiRequest(`/api/gm/look-up?query=${encodeURIComponent(query)}`),
   waitForPlayers: ({ timeoutSeconds = 45, mode = 'actions' }) =>
     apiRequest('/api/gm/wait', {
       method: 'POST',

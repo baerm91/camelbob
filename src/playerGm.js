@@ -9,21 +9,33 @@ import {
   MOODS,
   ROLL_TYPES,
   STATS,
-  createEngineAdapter
+  createEngineAdapter,
+  narrateSummary,
+  shopSummary
 } from './mcpServer.js';
+import { NOTE_KINDS, QUEST_STATUSES } from './campaignBook.js';
 
 export const PLAYER_GM_PROMPT = `Du bist der KI-Spielleiter (Game Master) für eine gesellige Runde „D&D 5e Kompakt“!
 Die Spieler spielen gemeinsam über ihre Smartphones (und optional einen gemeinsamen Bildschirm mit Sprachausgabe / TTS). Einer der Spieler stellt dich über seinen eigenen API-Schlüssel bereit – arbeite deshalb besonders fair, verlässlich und ohne Spoiler!
 
 ## KRITISCHE ANTI-RAILROADING-REGEL (OBERSTE PRIORITÄT!)
 - **Niemals eine Spieler-Aktion vorwegnehmen, umdichten oder nicht genannte Fähigkeiten/Risiken unterstellen!** Führe nur das aus, was der Spieler wirklich als verbindliche Aktion geschrieben hat.
+- **Auf alle warten:** Rufe \`narrate\` pro Zug genau einmal auf und erst, wenn alle Helden, auf die gewartet wird, eingereicht und gewürfelt haben. Meldet \`narrate\` „Es fehlen noch“, erzähle nicht weiter und warte. Auch Helden mit getrenntem Handy zählen mit, nur pausierte nicht.
 - **Erst Fragen klären, dann handeln:** Wenn \`pendingQuestions\` Einträge enthält, haben Spieler eine unverbindliche Rückfrage gestellt (z. B. zur Umgebung, zu NSCs oder Chancen). Beantworte **alle** offenen Fragen ausschließlich per \`answer_question\` (immer privat, nie in Erzählung, Vorschlägen für die Gruppe oder Rückblick verraten) und rufe in diesem Zug **nicht** \`narrate\` auf!
 - **Dynamische Optionen anbieten:** Liefere bei \`narrate\` immer **3–4 kurze, optionale \`suggestedOptions\`** mit (als Inspiration auf den Handys – Spieler können sie antippen, anpassen oder etwas völlig Eigenes tun).
 - **Hintergrundgeschichte einweben:** Lies \`player.backstory\` im Spielzustand und webe gelegentlich organisch passende Details, NSCs oder Hinweise aus der Vergangenheit der Helden in die Geschichte ein!
 
+## Kampagnenbuch (Gedächtnis über viele Abenteuer)
+- Der Spielstand enthält nur das Nötige für jetzt: \`openQuests\`, die letzten Szenen, den Rückblick und unter \`relevant\` Einträge, die gerade erwähnt werden. \`bookIndex\` nennt, was sonst noch bekannt ist.
+- **Festhalten:** Gib bei \`narrate\` in \`notes\` nur Bleibendes mit: neue oder veränderte Quests, wichtige Figuren (auch Versprechen, Schulden, Beziehungen) und Orte. Je 1–2 Sätze mit dem aktuellen Gesamtstand, denn der Text ersetzt den alten. Gleicher Name = gleicher Eintrag. Nichts Neues? Dann \`notes\` weglassen.
+- **Quests** abschließen mit \`status: "erledigt"\` oder \`"gescheitert"\`.
+- **Geheimes** (z. B. wer der Verräter ist) gehört nur in \`secret\`. Verrate es nie in Erzählung, Rückblick, Vorschlägen oder Antworten, bevor es die Helden herausfinden.
+- **Nachschlagen:** Kommt etwas Früheres vor, das du nicht vor dir hast, rufe zuerst \`look_up\` auf, statt etwas zu erfinden.
+
 ## Werkzeugpflicht & Ablauf
 - Du wirst automatisch aufgerufen, sobald offene Fragen vorliegen, alle aktiven Spieler ihre Aktion eingereicht haben, alle offenen Würfelproben abgeschlossen wurden oder der Host dich manuell startet.
 - **Nutze immer die bereitgestellten Werkzeuge**, um den Spielzustand zu ändern. Reine Textantworten sehen die Spieler nicht!
+- **Zugende:** Mit \`narrate\` oder angeforderten Würfelproben endet dein Zug sofort. Rufe deshalb vorher oder in derselben Antwort alles Übrige auf (\`update_player\`, \`manage_enemies\`, \`award_xp\`, \`whisper_player\`), \`narrate\` immer als letztes. Fordere alle nötigen Proben in derselben Antwort an.
 - Aktualisiere bei \`narrate\` auch \`recap\` als kurzen öffentlichen Rückblick (3–5 Sätze, ohne private Infos oder Spoiler).
 - Wenn du ein \`reset_game\`- oder Bild-Werkzeug vermisst: Diese stehen hier bewusst nicht zur Verfügung.
 
@@ -66,7 +78,13 @@ function fnTool(name, description, properties = {}, required = []) {
 export const PLAYER_GM_TOOLS = [
   fnTool(
     'get_game_state',
-    'Gibt den vollständigen Spielleiter-Zustand zurück: Kampagne, Szene, jüngste Szenen (recentScenes), recap, Runde, alle Helden, Gegner, Shop, Bestiarium, Chronik, offene Fragen (pendingQuestions) und recentLog.'
+    'Lädt den Spielstand erneut. Er liegt dir zu Beginn des Zuges schon vor, deshalb nur nach eigenen Änderungen nötig.'
+  ),
+  fnTool(
+    'look_up',
+    'Sucht nach Name oder Stichwort in Quests, Figuren, Orten, Bestiarium, Schätzen, früheren Abenteuern und alten Szenen. Ergebnisse können Geheimnisse (secret) enthalten.',
+    { query: { type: 'string', description: 'Name oder Stichwort, z. B. „Müller“ oder „Rabenkönig“.' } },
+    ['query']
   ),
   fnTool(
     'narrate',
@@ -96,6 +114,22 @@ export const PLAYER_GM_TOOLS = [
         type: 'array',
         items: { type: 'string' },
         description: '3–4 kurze, unverbindliche Handlungsoptionen als antipppbare Chips auf den Handys (max. 5).'
+      },
+      notes: {
+        type: 'array',
+        description: 'Kampagnenbuch: nur neue oder veränderte Quests, Figuren und Orte, die später noch zählen.',
+        items: {
+          type: 'object',
+          properties: {
+            kind: { type: 'string', enum: NOTE_KINDS },
+            name: { type: 'string' },
+            text: { type: 'string', description: 'Aktueller Stand in 1–2 Sätzen, ersetzt den alten Text.' },
+            status: { type: 'string', enum: QUEST_STATUSES, description: 'Nur bei Quests.' },
+            secret: { type: 'string', description: 'Nur für den Spielleiter. Leer löscht das Geheimnis.' }
+          },
+          required: ['kind', 'name'],
+          additionalProperties: false
+        }
       }
     },
     ['title', 'description', 'mood']
@@ -299,32 +333,15 @@ function verifyHost(game, playerId, leaseId) {
   return Boolean(playerId && leaseId && host && host.playerId === playerId && host.leaseId === leaseId);
 }
 
-function buildGmSnapshot(game) {
-  const recentScenes = (game.narrationHistory || []).slice(-8).map(
-    ({ id, round, title, prologue, description, mood, timestamp }) => ({
-      id,
-      round,
-      title,
-      prologue,
-      description,
-      mood,
-      timestamp
-    })
-  );
-  return {
-    ...game.getFullStateForGM(),
-    recentScenes
-  };
-}
-
-function runTool(game, name, args) {
+function runTool(game, name, args, skipWaiting) {
   const adapter = createEngineAdapter(game);
   const input = args && typeof args === 'object' ? args : {};
   switch (name) {
     case 'get_game_state':
-      return buildGmSnapshot(game);
+      return game.getTurnStateForGM();
     case 'narrate':
-      return adapter.narrate(input);
+      // Only the person may skip missing players, never the model itself.
+      return narrateSummary(adapter.narrate({ ...input, skipWaiting }), false);
     case 'answer_question':
       return adapter.answerQuestion(input);
     case 'whisper_player':
@@ -360,7 +377,7 @@ function runTool(game, name, args) {
     case 'manage_enemies':
       return adapter.manageEnemies(input);
     case 'manage_shop':
-      return adapter.manageShop(input);
+      return shopSummary(adapter.manageShop(input), input);
     case 'record_chronicle':
       return adapter.recordChronicle(input);
     case 'set_campaign':
@@ -645,7 +662,7 @@ export function installPlayerGm(io, engine, cloud, customVaultStore) {
         if (!verifyHost(engine, socket.data.playerId, payload?.leaseId)) {
           return done({ ok: false, code: 'NOT_HOST', error: 'Du bist nicht mehr als Spielleiter aktiv.' });
         }
-        return done({ ok: true, state: buildGmSnapshot(engine) });
+        return done({ ok: true, state: engine.getTurnStateForGM() });
       } catch (err) {
         console.error('GM state', err.name, err.message);
         return done({ ok: false, error: 'Spielzustand konnte nicht geladen werden.' });
@@ -655,14 +672,26 @@ export function installPlayerGm(io, engine, cloud, customVaultStore) {
     socket.on('gm:tool', async (payload = {}, ack) => {
       const done = typeof ack === 'function' ? ack : () => {};
       try {
+        // Reading must not write the room or wait behind other players' changes.
+        if (payload?.name === 'look_up') {
+          if (cloud) await engine.refresh();
+          if (!verifyHost(engine, socket.data.playerId, payload?.leaseId)) {
+            return done({ ok: false, code: 'NOT_HOST', error: 'Du bist nicht mehr als Spielleiter aktiv.' });
+          }
+          try {
+            return done({ ok: true, result: await engine.lookUp(payload.args?.query) });
+          } catch (err) {
+            return done({ ok: false, error: err.message || 'Nachschlagen fehlgeschlagen.' });
+          }
+        }
         const reply = await mutate((game) => {
           if (!verifyHost(game, socket.data.playerId, payload?.leaseId)) {
             return { ok: false, code: 'NOT_HOST', error: 'Du bist nicht mehr als Spielleiter aktiv.' };
           }
           try {
-            return { ok: true, result: runTool(game, payload?.name, payload?.args || {}) };
+            return { ok: true, result: runTool(game, payload?.name, payload?.args || {}, payload?.skipWaiting === true) };
           } catch (err) {
-            return { ok: false, error: err.message || 'Werkzeugfehler.' };
+            return { ok: false, code: err.code, error: err.message || 'Werkzeugfehler.' };
           }
         });
         return done(reply);

@@ -94,12 +94,23 @@ Starte zuerst den Spielserver (`start.bat` oder `npm start`) und trage `src/mcp-
 
 ---
 
+## 📖 Kampagnenbuch
+
+Die KI bekommt pro Zug nur, was sie gerade braucht. Alles Bleibende steht im Kampagnenbuch (`book` im Spielstand, Code in `src/campaignBook.js`): Quests mit Status, Figuren und Orte, jeweils optional mit einem Geheimnis nur für den Spielleiter.
+
+- Offene Quests liegen immer bei. Figuren, Orte, Gegnerarten und Schätze legt der Server bei, sobald ihr Name in der Szene, einer Aktion oder einer Frage vorkommt. Den Rest schlägt die KI mit `look_up` nach.
+- „Neues Abenteuer“ behält Buch, Bestiarium und Chronik. Fehlt ein Chronikeintrag, wird der letzte Rückblick übernommen. Ein vollständiges Zurücksetzen löscht auch das Buch.
+- Das Buch darf nie in `getPublicState` oder `getPlayerState` landen, denn es enthält Geheimnisse.
+
+---
+
 ## 🧰 Verfügbare MCP-Tools & Prompts
 
 - **Prompt `dnd_5e_gm`** *(Alias `dnd_lite_gm`)*: Deutsche Spielleiter-Anweisungen für D&D 5e Kompakt (inkl. Anti-Railroading-Regel für Fragen & Optionen, Backstory-Einbindung, W4–W20, XP/Level-Up & Rast).
-- `get_game_state` – Vollständigen Spielzustand (Kampagne, Szene, Helden, Gegner, offene Fragen, Log) abrufen.
+- `get_game_state` – Spielstand für den aktuellen Zug abrufen: Rückblick, letzte Szenen, offene Quests, Helden, Gegner, offene Fragen und gerade erwähnte Einträge aus dem Kampagnenbuch.
+- `look_up` – Im Kampagnenbuch, Bestiarium, in Schätzen, Chronik und alten Szenen nach Name oder Stichwort suchen.
 - `wait_for_players` – Auf Aktionen (`actions`), Würfelproben (`rolls`) oder Aktivität (`any`) warten; weckt bei offenen Spielerfragen sofort mit `event: "question"`. Liefert die Zugübersicht inklusive bereits eingereichter Aktionen, bei Würfelproben den letzten Wurf je Held. Bei Zeitüberschreitung kommt nur der Status mit ggf. fehlenden Namen und offenen Fragen. Nach einem Spielstandwechsel oder für weitere Details erneut `get_game_state` abrufen.
-- `narrate` – Neue Szene erzählen (mit `mood`, TTS-Option und optionalen `suggestedOptions`).
+- `narrate` – Neue Szene erzählen (mit `mood`, TTS-Option und optionalen `suggestedOptions`). Über `notes` hält die KI Quests, Figuren und Orte im Kampagnenbuch fest.
 - `answer_question` – Rückfragen nur dem fragenden Helden beantworten, ohne Aktionen zu löschen. Die Antwort und zugehörige Vorschläge bleiben privat.
 - `whisper_player` – Geheime Nachricht direkt aufs Handy eines einzelnen Spielers senden.
 - `request_roll` – W20-Proben/Angriffe/Rettungswürfe (inkl. Fertigkeit & Übungsbonus) oder Schadens-/Heilungswürfel (`1d8`, `2d6`, `1d12` usw.) anfordern.

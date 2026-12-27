@@ -23,7 +23,7 @@ test('Private questions, answers and options stay with their owner, even for old
   question.isPrivate=false;
   game.logEvent('question','Privatfrage');
   game.logEvent('question_answer','Privatantwort');
-  game.narrate({description:'Der Morgen bricht an.'});
+  game.narrate({description:'Der Morgen bricht an.',skipWaiting:true});
   assert.deepEqual(game.getPlayerState(a.id).scene.suggestedOptions,[]);
   for (const data of [game.getPublicState(),game.getPlayerState(b.id),await game.historyPage()])
     assert.doesNotMatch(JSON.stringify(data),/Privatfrage|Privatantwort|Privatoption/);

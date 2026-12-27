@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { lookUp, relevantEntries, saveNotes, turnState } from './campaignBook.js';
 import {
   DND_CLASSES,
   DND_RACES,
@@ -19,6 +20,11 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const DEFAULT_SAVE_PATH = path.resolve(__dirname, '..', 'data', 'savegame.json');
+
+// Whoever plays along is waited for, even with the phone in standby. Only a pause exempts a hero.
+export function isAwaited(p) {
+  return !p.paused;
+}
 
 function makeId(prefix = 'id') {
   return `${prefix}_${crypto.randomBytes(4).toString('hex')}`;
@@ -196,6 +202,7 @@ export class GameEngine extends EventEmitter {
     };
     this.chronicle = [];
     this.bestiary = [];
+    this.book = [];
     this.narrationHistory = [];
     this.historyPages = [];
     this.players = new Map();
@@ -237,6 +244,7 @@ export class GameEngine extends EventEmitter {
       shop: this.shop,
       chronicle: this.chronicle,
       bestiary: this.bestiary,
+      book: this.book,
       narrationHistory: this.narrationHistory,
       historyPages: this.historyPages,
       players: Array.from(this.players.values()),
@@ -421,10 +429,11 @@ export class GameEngine extends EventEmitter {
           items: Array.isArray(data.shop.items) ? data.shop.items : []
         };
       }
-      if (Array.isArray(data.chronicle)) this.chronicle = data.chronicle.slice(-30);
+      if (Array.isArray(data.chronicle)) this.chronicle = data.chronicle.slice(-100);
       this.historyPages = data.historyPages || [];
       if (Array.isArray(data.narrationHistory)) this.narrationHistory = data.narrationHistory;
       this.bestiary = data.bestiary || [];
+      this.book = Array.isArray(data.book) ? data.book : [];
       if (Array.isArray(data.enemies)) this.enemies = data.enemies;
       if (Array.isArray(data.questions)) this.questions = data.questions.map(q => ({...q,isPrivate:true}));
       if (typeof data.round === 'number') this.round = data.round;
@@ -539,14 +548,17 @@ export class GameEngine extends EventEmitter {
   }
 
   resetGame({ keepHeroes = false } = {}) {
+    if (keepHeroes) this._closeAdventure();
     const preservedPlayers = keepHeroes ? Array.from(this.players.values()) : [];
     const preservedBestiary = this.bestiary;
+    const preservedBook = this.book;
     const preservedChronicle = keepHeroes ? [...this.chronicle] : [];
     this._initEmptyState();
 
     if (keepHeroes && preservedPlayers.length > 0) {
       this.chronicle = preservedChronicle;
       this.bestiary = preservedBestiary;
+      this.book = preservedBook;
       for (const p of preservedPlayers) {
         p.hp = p.maxHp;
         if (p.spellSlots) {
@@ -568,6 +580,18 @@ export class GameEngine extends EventEmitter {
 
     this.emitState();
     this.scheduleSave();
+  }
+
+  // A new adventure clears scenes and recap. Keep their outcome in the chronicle first,
+  // unless the game master has just recorded it.
+  _closeAdventure() {
+    const last = this.narrationHistory.at(-1);
+    if (!last || !this.players.size) return;
+    const title = this.campaign.title.toLowerCase();
+    const recorded = this.chronicle.some((c) => c.completedAt >= last.timestamp ||
+      (c.title.toLowerCase() === title && c.completedAt >= this.narrationHistory[0].timestamp));
+    if (recorded) return;
+    this.recordChronicle({ summary: this.storyRecap()?.text });
   }
 
   logEvent(type, text, meta = {}) {
@@ -1163,7 +1187,7 @@ export class GameEngine extends EventEmitter {
       this.chronicle[existingIdx] = entry;
     } else {
       this.chronicle.push(entry);
-      if (this.chronicle.length > 30) {
+      if (this.chronicle.length > 100) {
         this.chronicle.shift();
       }
     }
@@ -1201,6 +1225,14 @@ export class GameEngine extends EventEmitter {
       this.scheduleSave();
     }
     return p;
+  }
+
+  // Any player may set an absent hero aside, so a lost phone cannot block the group forever.
+  pauseAbsentPlayer(byId, targetId) {
+    const target = this.players.get(targetId);
+    if (!this.players.has(byId) || !target) throw new Error('Spieler nicht gefunden.');
+    if (target.connected) throw new Error(`${target.name} ist online und kann selbst pausieren.`);
+    return this.pausePlayer(targetId, true);
   }
 
   leavePlayer(playerId) {
@@ -1321,6 +1353,22 @@ export class GameEngine extends EventEmitter {
     }
   }
 
+  // Heroes the story still has to wait for: no action yet, or an open roll.
+  missingPlayers() {
+    return Array.from(this.players.values()).filter(p =>
+      isAwaited(p) && (p.pendingAction === null || p.pendingRoll !== null));
+  }
+
+  _assertTurnComplete() {
+    if (['lobby','ended'].includes(this.campaign.status) || !this.narrationHistory.length) return;
+    const missing = this.missingPlayers();
+    if (!missing.length) return;
+    const names = missing.map(p => p.name + (p.pendingRoll ? ' (Würfelprobe offen)' : '')).join(', ');
+    throw Object.assign(new Error(
+      `Szene nicht geändert. Es fehlen noch: ${names}. Erzähle erst weiter, wenn alle eingereicht und gewürfelt haben.`
+    ), {code:'WAITING'});
+  }
+
   setCampaign({ title, setting, act, status }) {
     if (title !== undefined) this.campaign.title = title;
     if (setting !== undefined) this.campaign.setting = setting;
@@ -1335,7 +1383,7 @@ export class GameEngine extends EventEmitter {
         this.recordChronicle({
           title: this.campaign.title,
           setting: this.campaign.setting,
-          summary: this.scene.description || `Das Abenteuer „${this.campaign.title}“ wurde abgeschlossen.`
+          summary: this.storyRecap()?.text || this.scene.description || `Das Abenteuer „${this.campaign.title}“ wurde abgeschlossen.`
         });
         return this.campaign;
       }
@@ -1346,7 +1394,8 @@ export class GameEngine extends EventEmitter {
     return this.campaign;
   }
 
-  narrate({ title, description, prologue, recap, mood, speak = true, clearActions = true, status, suggestedOptions, imageUrl, illustrate }) {
+  narrate({ title, description, prologue, recap, mood, speak = true, clearActions = true, status, suggestedOptions, imageUrl, illustrate, notes, skipWaiting = false }) {
+    if (!skipWaiting) this._assertTurnComplete();
     const prevMood = this.scene.mood;
     this.scene.prologue = typeof prologue === 'string' ? prologue.trim() : '';
     if (title) this.scene.title = title;
@@ -1380,6 +1429,8 @@ export class GameEngine extends EventEmitter {
 
     if (clearActions) {
       this.clearPendingActions();
+      // An unanswered roll belongs to the previous scene, never prompt for it later.
+      for (const p of this.players.values()) p.pendingRoll = null;
       this.round += 1;
     }
 
@@ -1400,11 +1451,13 @@ export class GameEngine extends EventEmitter {
     const summary = typeof recap === 'string' ? recap.trim().slice(0,900) : '';
     this.narrationHistory.push(summary ? {...entry,recap:summary} : entry);
 
+    const skippedNotes = saveNotes(this, notes);
+
     this.logEvent('narration', `Spielleiter: „${this.scene.title}“`);
     this.emit('narration', entry);
     this.emitState();
     this.scheduleSave();
-    return entry;
+    return skippedNotes.length ? { ...entry, skippedNotes } : entry;
   }
 
   whisperPlayer(playerId, text) {
@@ -1972,7 +2025,7 @@ export class GameEngine extends EventEmitter {
 
   waitForPlayers({ timeoutMs = 45000, mode = 'actions' } = {}) {
     const getActivePlayers = () =>
-      Array.from(this.players.values()).filter((p) => p.connected && !p.paused);
+      Array.from(this.players.values()).filter(isAwaited);
 
     const getPendingQuestions = () => this.questions.filter((q) => q.answer === null);
 
@@ -2106,6 +2159,7 @@ export class GameEngine extends EventEmitter {
       lastRoll: p.lastRoll,
       whisperCount: p.whispers.length,
       connected: p.connected,
+      awaited: isAwaited(p),
       paused: p.paused
     }));
 
@@ -2173,6 +2227,8 @@ export class GameEngine extends EventEmitter {
         pendingLevelUp: o.pendingLevelUp,
         conditions: o.conditions,
         hasPendingRoll: Boolean(o.pendingRoll),
+        pendingRollId: o.pendingRoll?.id,
+        awaited: isAwaited(o),
         hasPendingAction: o.pendingAction !== null,
         connected: o.connected,
         paused: o.paused
@@ -2243,8 +2299,18 @@ export class GameEngine extends EventEmitter {
     };
   }
 
+  // Compact state for the AI. Older details are found with lookUp.
+  getTurnStateForGM({ art = false } = {}) {
+    return turnState(this, { isAwaited, art });
+  }
+
+  lookUp(query) {
+    return lookUp(this, query);
+  }
+
   getFullStateForGM() {
     return {
+      mentioned: relevantEntries(this, { actionsOnly: true, limit: 4 }),
       recap:this.narrationHistory.at(-1)?.recap,
       campaign: this.campaign,
       scene: this.scene,

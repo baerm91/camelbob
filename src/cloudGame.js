@@ -104,6 +104,7 @@ export class CloudGame extends GameEngine {
     this.historyPages = [];
     this.chat = [];
     this.bestiary = [];
+    this.book = [];
     Object.assign(this, fields);
     for (const q of this.questions) q.isPrivate = true;
     this.players = new Map(players.map(p => [p.id, p]));
@@ -175,15 +176,19 @@ export class CloudGame extends GameEngine {
 
   install({etag, data}) {
     const previous = this.data.revision;
-    const initial = !this.etag && !this.watchers;
+    // The first load only catches up. Replaying stored events would show old scenes again.
+    const initial = !this.etag;
     const wasIdle = this.pollDelay() > 1500;
     this.lastActivity = Date.now();
     if (wasIdle) this.schedulePoll();
     this.etag = etag;
     this.restore(data);
     this.emitState();
-    if (!initial) for (const event of data.events) {
-      if (event.rev > previous) this.emit(event.type, event.payload);
+    if (initial) return;
+    const fresh = data.events.filter(event => event.rev > previous);
+    const scene = fresh.findLast(event => event.type === 'narration');
+    for (const event of fresh) {
+      if (event.type !== 'narration' || event === scene) this.emit(event.type, event.payload);
     }
   }
 
