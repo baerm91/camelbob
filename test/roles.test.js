@@ -188,8 +188,58 @@ test('Ein fertiger Abschnitt übersteht den Verbindungswechsel mit derselben Vor
 
 test('Bildmodelle von Gemini erscheinen nur beim Illustrator',async t=>{
   t.mock.method(globalThis,'fetch',async()=>Response.json({data:['models/gemini-3.8-flash','models/gemini-3.1-flash-image',
-    'models/gemini-nano-banana-3','models/gemini-4-live','models/gemini-embedding-2'].map(id=>({id}))}));
+    'models/gemini-nano-banana-3','models/gemini-nano-banana-2.1','models/nano-banana-pro-preview','models/gemini-4-live','models/gemini-embedding-2'].map(id=>({id}))}));
   const gemini = {providerId:'gemini',apiKey:'k'};
   assert.deepEqual(await models(gemini,'https://mock.invalid'),['gemini-3.8-flash']);
-  assert.deepEqual(await models(gemini,'https://mock.invalid',true),['gemini-3.1-flash-image','gemini-nano-banana-3']);
+  assert.deepEqual(await models(gemini,'https://mock.invalid',true),['gemini-3.1-flash-image','gemini-nano-banana-2.1','gemini-nano-banana-3','nano-banana-pro-preview']);
+});
+
+test('Illustrator nutzt nativen Gemini-Endpunkt für Nano Banana und behält Imagen auf images/generations',async t=>{
+  const origBitmap = globalThis.createImageBitmap;
+  const origDocument = globalThis.document;
+  t.after(()=>{
+    if (origBitmap === undefined) delete globalThis.createImageBitmap; else globalThis.createImageBitmap = origBitmap;
+    if (origDocument === undefined) delete globalThis.document; else globalThis.document = origDocument;
+  });
+  globalThis.createImageBitmap = async()=>({width:1600,height:900,close(){}});
+  globalThis.document = {createElement:()=>({width:0,height:0,getContext:()=>({drawImage(){}}),toDataURL:()=>'data:image/jpeg;base64,ZmFrZQ=='})};
+
+  const calls = [];
+  t.mock.method(globalThis,'fetch',async(url,{headers,body})=>{
+    calls.push({url,headers,body:JSON.parse(body)});
+    if (url.endsWith(':generateContent')) {
+      return Response.json({
+        candidates:[{content:{parts:[{text:'ok'},{inlineData:{mimeType:'image/png',data:'aW1n'}}]}}],
+        usageMetadata:{promptTokenCount:12,candidatesTokenCount:340}
+      });
+    }
+    return Response.json({data:[{b64_json:'aW1n'}]});
+  });
+
+  const {illustrate} = globalThis.CamelbobRoles;
+  const scene = {title:'Hafen',description:'Nebel über den Stegen.',mood:'mystery'};
+  const gemUrl = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
+  const usages = [];
+
+  const nativeOut = await illustrate({
+    config:{providerId:'gemini',apiKey:'gem-key',url:gemUrl,model:'gemini-nano-banana-3'},
+    scene,signal:new AbortController().signal,usage:u=>usages.push(u)
+  });
+  assert.equal(nativeOut,'ZmFrZQ==');
+  assert.equal(calls[0].url,'https://generativelanguage.googleapis.com/v1beta/models/gemini-nano-banana-3:generateContent');
+  assert.equal(calls[0].headers['x-goog-api-key'],'gem-key');
+  assert.equal(calls[0].headers.Authorization,undefined);
+  assert.match(calls[0].body.contents[0].parts[0].text,/Hafen/);
+  assert.deepEqual(calls[0].body.generationConfig.responseModalities,['TEXT','IMAGE']);
+  assert.deepEqual(calls[0].body.generationConfig.imageConfig,{aspectRatio:'16:9'});
+  assert.deepEqual(usages[0],{prompt_tokens:12,completion_tokens:340});
+
+  const imagenOut = await illustrate({
+    config:{providerId:'gemini',apiKey:'gem-key',url:gemUrl,model:'imagen-3.0-generate-002'},
+    scene,signal:new AbortController().signal,usage:u=>usages.push(u)
+  });
+  assert.equal(imagenOut,'ZmFrZQ==');
+  assert.equal(calls[1].url,'https://generativelanguage.googleapis.com/v1beta/openai/images/generations');
+  assert.equal(calls[1].headers.Authorization,'Bearer gem-key');
+  assert.equal(calls[1].body.response_format,'b64_json');
 });

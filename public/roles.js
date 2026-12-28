@@ -48,7 +48,7 @@ globalThis.CamelbobRoles = (() => {
       if (config.providerId === 'custom') return true;
       if (config.providerId === 'anthropic') return !art;
       const id = m.id.replace(/^models\//,'');
-      if (art) return config.providerId === 'gemini' ? /^(imagen-|gemini-.*(image|nano-banana))/i.test(id) : /^gpt-image-/i.test(id);
+      if (art) return config.providerId === 'gemini' ? /^(imagen-|nano-banana-|gemini-.*(image|nano-banana))/i.test(id) : /^gpt-image-/i.test(id);
       return !/image|banana|embed|audio|tts|realtime|live|robotics|transcri|moderation|whisper|imagen|video/i.test(id)
         && (config.providerId !== 'openai' || /^(gpt-|o[1-9]|chatgpt-)/i.test(id));
     }).map(m => m.id.replace(/^models\//,''));
@@ -285,15 +285,18 @@ globalThis.CamelbobRoles = (() => {
     }
   }
 
-  async function send(config,url,body,signal,usage) {
-    const res = await post(url,{...headers(config),'Content-Type':'application/json'},body,signal);
+  async function send(config,url,body,signal,usage,head=headers(config)) {
+    const res = await post(url,{...head,'Content-Type':'application/json'},body,signal);
     if (!res.ok) {
       usage();
       const reason = await refusal(res,config.apiKey);
       throw Object.assign(new Error('Anbieter meldet HTTP ' + res.status + '. ' + (reason || 'Modell, Berechtigung und Endpunkt prüfen.')),{status:res.status});
     }
     const data = await res.json();
-    usage(data.usage);
+    usage(data.usage || (data.usageMetadata && {
+      prompt_tokens: data.usageMetadata.promptTokenCount || 0,
+      completion_tokens: data.usageMetadata.candidatesTokenCount || 0
+    }));
     return data;
   }
 
@@ -412,15 +415,24 @@ globalThis.CamelbobRoles = (() => {
     const prompt = (heroes ? prompts.situation : prompts.art) + '\n' +
       JSON.stringify({title:scene.title,description:scene.description,mood:scene.mood,heroes});
     const {model,providerId,url} = config;
+    const id = model.replace(/^models\//,'');
     const router = providerId === 'openrouter';
-    const endpoint = router ? url : url.replace(/\/chat\/completions$/, '/images/generations');
+    const geminiNative = providerId === 'gemini' && !/^imagen-/i.test(id);
+    const endpoint = router ? url : geminiNative ?
+      url.replace(/\/openai\/chat\/completions$/, '/models/' + encodeURIComponent(id) + ':generateContent') :
+      url.replace(/\/chat\/completions$/, '/images/generations');
     const payload = router ? {model,modalities:['image','text'],messages:[{role:'user',content:prompt}]} :
+      geminiNative ? {contents:[{role:'user',parts:[{text:prompt}]}],generationConfig:{responseModalities:['TEXT','IMAGE'],imageConfig:{aspectRatio:'16:9'}}} :
       {model,prompt,n:1,...(providerId==='openai' ? {size:'1536x1024'} : {response_format:'b64_json'})};
-    const response = await send(config,endpoint,payload,signal,usage);
-    const base64 = router ? response.choices?.[0]?.message?.images?.[0]?.image_url?.url?.split(',')[1] : response.data?.[0]?.b64_json;
+    const head = geminiNative ? (config.apiKey ? {'x-goog-api-key':config.apiKey} : {}) : undefined;
+    const response = await send(config,endpoint,payload,signal,usage,head);
+    const inline = geminiNative ? response.candidates?.[0]?.content?.parts?.map(p => p.inlineData || p.inline_data).find(d => d?.data) : null;
+    const base64 = router ? response.choices?.[0]?.message?.images?.[0]?.image_url?.url?.split(',')[1] :
+      geminiNative ? inline?.data : response.data?.[0]?.b64_json;
+    const mime = inline?.mimeType || inline?.mime_type;
     if (!base64 || base64.length > 24000000) throw new Error('Kein passendes Bild erhalten.');
     const bytes = Uint8Array.from(atob(base64),c=>c.charCodeAt(0));
-    const bitmap = await createImageBitmap(new Blob([bytes]));
+    const bitmap = await createImageBitmap(new Blob([bytes], mime ? {type:mime} : undefined));
     const canvas = document.createElement('canvas');
     const ratio = Math.min(1,1400/Math.max(bitmap.width,bitmap.height));
     canvas.width = Math.round(bitmap.width*ratio);
