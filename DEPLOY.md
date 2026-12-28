@@ -93,3 +93,12 @@ Sobald `GM_SECRET` gesetzt ist, sind `/mcp`, `/api/gm/*` und `/api/saves/*` auto
 Für Web Push enthält das Produktionsgeheimnis `CAMELBOB_PUSH` ein JSON-Objekt mit `publicKey` und `privateKey` aus `web-push.generateVAPIDKeys()`. Nur bei der Ersteinrichtung erzeugen. Geräte müssen nach einem Schlüsselwechsel erneut angemeldet werden. Der Versand erfolgt nach dem erfolgreichen Speichern durch die schreibende Instanz. Ohne Schlüssel bleiben die Hinweise im offenen Spiel verfügbar.
 
 Ab 41 Einträgen lagert der Cloud-Server die ältesten 20 Szenen in eine private Archivdatei aus. Bei einer Sicherung alle in `historyPages` verlinkten Dateien mitnehmen, auch aus inaktiven Spielständen. Frühere Versionen haben nur die jüngsten 30 Szenen aufbewahrt.
+
+## Umstieg auf 4.0
+
+Vor dem Wechsel Spielstände und private Schlüssel sichern. Mit dem aktualisierten Lockfile installieren. Der bisherige Server und die statischen Dateien müssen gemeinsam ausgeliefert werden. Es gibt keinen weiteren Dienst und keinen zeitgesteuerten Weltprozess.
+
+- Ohne `GM_SECRET` sind GM-HTTP- und MCP-Zugriffe auf Loopback beschränkt. Für externe Zugriffe das bestehende Authentifizierungsverfahren und HTTPS verwenden. Der Browser-Host arbeitet weiterhin über die an seinen Helden gebundene Socket-Verbindung.
+- Neue Helden erhalten bei Beitritt einen persönlichen Zugang. Bei bisherigen Helden ohne Schlüssel wird der Zugang beim ersten erfolgreichen Wiederverbinden an das Gerät gebunden. Diese erstmalige Zuordnung ist eine Vertrauensentscheidung im bisherigen Raum. Persönliche Einladungen und Schlüssel aufbewahren. Beim Löschen des Browserspeichers geht ein rein lokaler Zugang verloren. Die öffentliche Helden-ID genügt danach nicht für eine Wiederverbindung.
+- Vor der Freigabe mit einem separaten Abenteuer Browser-Host, persönliches Journal, gemeinsamen Bildschirm, erneute Anmeldung, Slotwechsel und einen echten Modellaufruf prüfen. Provider müssen Browserzugriff und die benötigten Werkzeug- bzw. Bildfunktionen unterstützen. Tests verwenden simulierte Antworten und einen simulierten Cloud-Speicher.
+- Für einen Rückweg den vorherigen Code mit der gesicherten Datenkopie verwenden. Alte Server speichern Felder aus Version 4 nicht zuverlässig mit.

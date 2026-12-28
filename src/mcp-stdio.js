@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { registerDndTools } from './mcpServer.js';
+import { GM_PROMPT_TEXT, registerDndTools } from './mcpServer.js';
 
 const BASE_URL = (process.env.DND_SERVER_URL || 'http://localhost:3000').replace(/\/+$/, '');
 // Optional: ID of the adventure to lead, as shown in its play link (?a=...). Default is the first one.
@@ -52,6 +52,7 @@ const httpAdapter = {
       method: 'POST',
       body: { timeoutSeconds, mode, compact:true }
     }),
+  prepareWorld: args => apiRequest('/api/gm/world', {method:'POST',body:args}),
   narrate: (args) => apiRequest('/api/gm/narrate', { method: 'POST', body: args }),
   answerQuestion: (args) => apiRequest('/api/gm/answer-question', { method: 'POST', body: args }),
   whisperPlayer: ({ playerId, text }) =>
@@ -70,8 +71,8 @@ const httpAdapter = {
 
 async function main() {
   const server = new McpServer(
-    { name: 'dnd-5e-gm-stdio', version: '2.0.0' },
-    { capabilities: { tools: {}, prompts: {} } }
+    { name: 'dnd-5e-gm-stdio', version: '4.0.0' },
+    { capabilities: { tools: {}, prompts: {} }, instructions: GM_PROMPT_TEXT }
   );
 
   registerDndTools(server, httpAdapter);

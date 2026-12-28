@@ -228,10 +228,11 @@ window.createPhonePlay = function(socket, toast, showTurn) {
       const response = await fetch('/api/forget-room',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
       if (!response.ok) throw new Error();
       for (const k of Object.keys(localStorage)) {
-        if (['dnd_key_','dnd_lite_player_id',name('pushHero')].some(prefix => k.startsWith(prefix)) || ['dnd_room_pin','dnd_gm_secret','camelbob.gm.savedKey','camelbob.gm.config',deviceKey,pushed].includes(k)) localStorage.removeItem(k);
+        if (['atlas.','dnd_key_','dnd_lite_player_id',name('pushHero')].some(prefix => k.startsWith(prefix)) || ['dnd_room_pin','dnd_gm_secret','camelbob.gm.savedKey','camelbob.gm.savedEndpoint','camelbob.gm.config',deviceKey,pushed].includes(k)) localStorage.removeItem(k);
       }
       sessionStorage.removeItem('dnd_room_pin');
       sessionStorage.removeItem('camelbob.gm.sessionKey');
+      sessionStorage.removeItem('camelbob.gm.sessionEndpoint');
       for (const k of Object.keys(sessionStorage)) {
         if (/^camelbob\.gm\.(leaseId|active)/.test(k)) sessionStorage.removeItem(k);
       }
@@ -253,7 +254,7 @@ window.createPhonePlay = function(socket, toast, showTurn) {
     el('turn-status').textContent = !active.length ? 'Niemand ist gerade aktiv.' :
       rollers.length ? 'Würfelprobe offen · ' + names(rollers) :
       waiting.length ? 'Am Zug · ' + names(waiting) :
-      game.gmHost ? 'Alle bereit · Spielleitung (' + game.gmHost.name + (game.gmHost.online ? '' : ', offline') + ') ist dran.' :
+      game.gmHost ? 'Alle bereit · Spielleitung (' + game.gmHost.name + (game.gmHost.online || game.gmHost.external ? '' : ', offline') + ') ist dran.' :
       'Alle bereit · Die Spielleitung ist dran.';
     const changed = !same || previous.narrationId !== game.narrationId;
     if (changed || previous.recapVersion !== game.recapVersion) {

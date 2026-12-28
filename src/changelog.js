@@ -1,10 +1,20 @@
-export const APP_VERSION = '3.3.0';
+export const APP_VERSION = '4.0.0';
 
 export const CHANGELOG = [
   {
+    version: APP_VERSION,
+    title: 'Lebendige Welten',
+    date: 'Dezember 2026',
+    highlights: [
+      {icon:'🗺️',title:'Karte und Journal',text:'Entdecke Orte und Innenräume, verfolge mehrere Aufträge und übernimm bekannte Ziele in deinen Aktionsentwurf.'},
+      {icon:'⏳',title:'Eure Entscheidungen bleiben',text:'Die Spielzeit schreitet mit euren Handlungen voran. Fraktionen, Figuren und Ereignisse verändern die Welt auch fern der Gruppe.'},
+      {icon:'🧙',title:'Leitung nach Maß',text:'Wähle Modelle für Welt, Karte, Chronik und Bilder. Bestehende Abenteuer erhalten nur auf Wunsch eine Welt.'}
+    ]
+  },
+  {
     version: '3.3.0',
     title: 'Online-Edition: Spielen übers Internet',
-    date: 'Heute',
+    date: 'Frühere Version',
     highlights: [
       {
         icon: '🌐',

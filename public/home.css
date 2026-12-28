@@ -24,3 +24,7 @@
 #invite h2 {margin:0;font:700 20px var(--font-serif);overflow-wrap:anywhere}
 #invite p {margin:0;color:var(--text-secondary)}
 #invite img {display:block;margin:auto;border-radius:var(--radius-sm);background:#fff}
+
+.home a.atlas-link {justify-content:flex-start;gap:.45rem;color:var(--gold-bright);min-height:36px}
+.home a.atlas-link::after {content:'→'}
+.home a.atlas-link:hover {text-decoration:underline;text-underline-offset:3px}

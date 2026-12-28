@@ -1,3 +1,4 @@
+import { WORLD_GUIDE, MAP_GUIDE, ACTION_GUIDE, WORLD_SCHEMAS } from './world.js';
 import { publishArt } from './art.js';
 import crypto from 'crypto';
 import { isAwaited } from './gameEngine.js';
@@ -34,6 +35,10 @@ Die Spieler schauen gemeinsam auf einen großen Bildschirm (mit Sprachausgabe / 
 - **Erst Fragen klären, dann handeln:** Wenn \`wait_for_players\` mit \`event: "question"\` und \`pendingQuestions\` zurückkommt, haben Spieler eine unverbindliche Rückfrage gestellt (z. B. zur Umgebung, zu NSCs oder Chancen). Beantworte zuerst **alle** offenen Fragen per \`answer_question\` (immer privat, nie in Erzählung, Vorschlägen für die Gruppe oder Rückblick verraten) und rufe danach erneut \`wait_for_players\` auf, bis die Spieler ihre verbindliche Aktion absenden!
 - **Dynamische Optionen anbieten:** Liefere bei \`narrate\` immer **3–4 kurze, optionale \`suggestedOptions\`** mit (als Inspiration auf den Handys – Spieler können sie antippen, anpassen oder etwas völlig Eigenes tun).
 - **Hintergrundgeschichte einweben:** Lies \`player.backstory\` im Spielzustand und webe gelegentlich organisch passende Details, NSCs oder Hinweise aus der Vergangenheit der Helden in die Geschichte ein!
+
+## Offene Welt
+${ACTION_GUIDE}
+Neue Abenteuer: Vor dem Prolog world_schema abrufen, mit prepare_world zuerst world, danach map speichern (außer settings.enabled=false). Vorhandene Stufen wiederverwenden. Bei alten laufenden Abenteuern ohne world nur auf Wunsch nachrüsten. Verwende bei prepare_world und narrate die aktuelle worldRevision als world_revision und eine eindeutige request_id, bei Wiederholung dieselbe. Bei unbekannten Zielgebieten erst expansion ergänzen. Regelmäßig ältere Abschnitte mit summary verdichten, keine zusätzlichen Runden verbrauchen.
 
 ## Kampagnenbuch (Gedächtnis über viele Abenteuer)
 - Der Spielstand enthält nur das Nötige für jetzt: \`openQuests\`, die letzten Szenen, den Rückblick und unter \`relevant\` oder \`mentioned\` Einträge, die gerade erwähnt werden. \`bookIndex\` nennt, was sonst noch bekannt ist.
@@ -98,7 +103,7 @@ export function turnResult(result, mode) {
   }
   if (pendingQuestions.length) status.pendingQuestions = pendingQuestions;
   if (state.mentioned?.length) status.mentioned = state.mentioned;
-  status.state = {activeSlot, round, players: players.map(p => ({
+  status.state = {activeSlot, round, worldRevision:state.worldRevision, players: players.map(p => ({
     id:p.id, name:p.name, connected:p.connected, paused:p.paused,
     pendingAction:p.pendingAction, pendingActionAt:p.pendingActionAt,
     pendingRoll:p.pendingRoll, lastRoll:mode !== 'actions' ? p.lastRoll : undefined,
@@ -129,6 +134,28 @@ function errorResult(err) {
  * Registers all D&D 5e Kompakt GM tools and prompts on an McpServer instance.
  */
 export function registerDndTools(server, adapter) {
+  const revision = {
+    world_revision:z.string().optional().describe('worldRevision aus dem aktuellen Zustand, bei bestehender Welt erforderlich.'),
+    request_id:z.string().max(120).optional().describe('Eindeutige Vorgangs-ID. Bei Netzwerkfehler wiederverwenden.')
+  };
+  const stage = z.enum(['world','map','expansion','summary','settings','leadership']);
+  server.registerTool('world_schema', {
+    title:'Weltformat nachschlagen', annotations:{readOnlyHint:true,openWorldHint:false},
+    description:'Vor einem Generierungsschritt das benötigte Datenformat abrufen. Für world ist data.settings zusätzlich optional.',
+    inputSchema:{stage}
+  }, async ({stage}) => jsonResult(stage==='leadership' ? {
+    guide:'Nur auf ausdrücklichen Wunsch der Gruppe. data.player_id bestimmt den vertrauenswürdigen Browser-Host. null reserviert die Leitung für MCP. Beendet die bisherige Browser-Leitung.',
+    schema:{type:'object',properties:{player_id:{type:['string','null']}},required:['player_id']}
+  } : {schema:WORLD_SCHEMAS[stage],guide:stage==='world'?WORLD_GUIDE:
+    ['map','expansion'].includes(stage)?MAP_GUIDE:ACTION_GUIDE}));
+  server.registerTool('prepare_world', {
+    title:'Welt vorbereiten oder erweitern',
+    description:'Speichert eine validierte Stufe ohne Rundenwechsel. Zuerst world_schema verwenden. Neue Welt vor der ersten Szene speichern. Eine über MCP erstellte Welt bleibt für MCP reserviert. Nur auf ausdrücklichen Wunsch mit leadership an einen Helden übergeben.',
+    inputSchema:{stage,data:z.record(z.string(),z.unknown()),...revision}
+  },async args => {
+    try { return jsonResult(await adapter.prepareWorld(args)); }
+    catch (err) { return errorResult(err); }
+  });
   if (adapter.attachArtwork) server.registerTool('attach_artwork', {
     title:'Illustration zuordnen',
     description:'Speichert eine erzeugte Bilddatei zu scene.artId, bestiary[].artId oder itemLore[].artId. Ändert keinen Spielzug.',
@@ -218,6 +245,9 @@ export function registerDndTools(server, adapter) {
       description:
         'Aktualisiert die Szene auf dem gemeinsamen Bildschirm, liest sie optional per TTS vor und zeigt den Spielern optionale Aktionsvorschläge (suggestedOptions) an.',
       inputSchema: {
+        ...revision,
+        elapsed_minutes:z.number().nonnegative().optional(),
+        map_actions:z.array(z.record(z.string(),z.unknown())).max(80).optional().describe('Weltaktionen entsprechend den Regeln der Spielleitung.'),
         title: z.string().min(1).describe('Kurzer, packender Szenentitel.'),
         recap: z.string().trim().max(900).optional().describe('Was bisher geschah. Fasse in 3–5 Sätzen die öffentliche Handlung bis hierher, wichtige Entscheidungen und das aktuelle Ziel zusammen. Keine privaten Informationen oder Spoiler.'),
         prologue: z.string().max(6000).optional().describe('Nur zum Abenteuerauftakt: ausführliche Vorgeschichte in Absätzen mit Atmosphäre, Orten und persönlichen Bezügen der Helden. Wird vor der aktuellen Situation vorgelesen.'),
@@ -631,6 +661,7 @@ export function createEngineAdapter(engine) {
     lookUp: ({ query }) => engine.lookUp(query),
     waitForPlayers: ({ timeoutSeconds = 45, mode = 'actions' }) =>
       engine.waitForPlayers({ timeoutMs: timeoutSeconds * 1000, mode }),
+    prepareWorld: args => engine.prepareWorld(args),
     narrate: (args) => engine.narrate(args),
     answerQuestion: (args) => engine.answerQuestion(args),
     whisperPlayer: ({ playerId, text }) => engine.whisperPlayer(playerId, text),
@@ -667,7 +698,7 @@ function createGmAdapter(engine, limited) {
 
 export function createMcpServerForEngine(engine, limited = false, adventures = null) {
   const server = new McpServer(
-    { name: 'dnd-5e-gm', version: '2.0.0' },
+    { name: 'dnd-5e-gm', version: '4.0.0' },
     { capabilities: { tools: {}, prompts: {} }, instructions: GM_PROMPT_TEXT }
   );
   if (adventures) registerForAdventures(server, engine, limited, adventures);

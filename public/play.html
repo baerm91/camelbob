@@ -13,6 +13,8 @@
   <link rel="stylesheet" href="/chat.css" />
   <link rel="stylesheet" href="/bestiary.css" />
   <link rel="stylesheet" href="/dice.css" />
+  <link rel="stylesheet" href="/world.css" />
+  <link rel="stylesheet" href="/roles.css" />
 </head>
 <body>
   <!-- Connection banner (hidden when connected) -->
@@ -258,6 +260,7 @@
           <div class="phone-tools">
             <button type="button" id="read-scene">▶ Vorlesen</button>
             <button type="button" id="history-toggle" aria-expanded="false" aria-controls="story-log">Rückblick</button>
+            <button type="button" id="atlas-open" hidden>Karte</button>
             <button type="button" id="phone-options" aria-expanded="false" aria-controls="phone-settings">⚙ Handy</button>
           </div>
           <section id="phone-settings" hidden aria-label="Handy-Einstellungen">
@@ -590,6 +593,7 @@
         </article>
       </section>
 
+      <section id="tab-journal" class="tab-panel atlas-journal" role="tabpanel" aria-label="Journal"></section>
       <section id="tab-chat" class="tab-panel room-chat" role="tabpanel" aria-label="Gruppenchat">
         <h3>💬 Gruppenchat</h3>
         <p class="chat-note">Für alle im Raum sichtbar · kein Spielzug</p>
@@ -632,6 +636,7 @@
           </div>
           <p id="gm-feedback" class="gm-feedback" role="status"></p>
           <p id="gm-usage" class="gm-usage"></p>
+          <button type="button" id="gm-atlas" class="btn-secondary" hidden>Journal öffnen</button>
         </article>
 
         <article id="gm-config-card" class="card gm-config-card">
@@ -639,7 +644,7 @@
             <h3>🔑 Anbieter &amp; eigener API-Schlüssel</h3>
           </div>
           <div class="gm-privacy-box">
-            Dein API-Schlüssel wird direkt aus deinem Browser an den KI-Anbieter gesendet. Mit aktivierter Helden-Synchronisation wird er verschlüsselt für deinen Helden gespeichert (PC &amp; Handy) – andere Spieler können ihn nie sehen.
+            Der Browser sendet deinen Schlüssel direkt an den gewählten Anbieter. Die optionale Helden-Synchronisation speichert ihn verschlüsselt außerhalb des Spielstands.
           </div>
           <div class="gm-field">
             <label for="gm-provider">Anbieter</label>
@@ -696,6 +701,10 @@
           <span id="hero-tab-badge" class="levelup-dot hidden">✨</span>
         </span>
         <span class="nav-label">Held</span>
+      </button>
+      <button type="button" class="nav-tab" data-tab="journal" role="tab" aria-selected="false" hidden>
+        <span class="nav-icon">📜</span>
+        <span class="nav-label">Journal</span>
       </button>
       <button type="button" class="nav-tab" data-tab="chat" role="tab" aria-selected="false">
         <span class="nav-icon-wrap"><span class="nav-icon">💬</span><span id="chat-badge" class="unread-badge hidden"></span></span>
@@ -981,6 +990,9 @@
   <script src="/soundEngine.js"></script>
   <script src="/tiny-voice.js"></script>
   <script src="/phone.js"></script>
+  <script src="/worldMap.js"></script>
+  <script src="/world.js"></script>
+  <script src="/roles.js"></script>
   <script src="/playerGm.js"></script>
   <script src="/play.js"></script>
 </body>

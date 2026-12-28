@@ -65,7 +65,10 @@ test('ChatGPT OAuth: discovery, consent, PKCE, refresh, replay and GM tools',asy
   await c.connect(new StreamableHTTPClientTransport(new URL(base+'/mcp'),{requestInit:{headers:auth}}));
   const descriptors=(await c.listTools()).tools;
   const tools=descriptors.map(t=>t.name);
-  assert.equal(tools.length,15);
+  assert.equal(tools.length,17);
+  assert.ok(tools.includes('world_schema') && tools.includes('prepare_world'));
+  const schema=await c.callTool({name:'world_schema',arguments:{stage:'map'}});
+  assert.ok(JSON.parse(schema.content[0].text).schema.properties.features);
   assert.deepEqual(descriptors.find(t=>t.name==='attach_artwork')._meta['openai/fileParams'],['file']);
   assert(!tools.includes('reset_game'));
   const r=await c.callTool({name:'get_game_state',arguments:{}});

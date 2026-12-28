@@ -1,3 +1,4 @@
+import { syncWorldHeroes } from './world.js';
 import { createHash } from 'node:crypto';
 import { get, put, head, BlobPreconditionFailedError } from '@vercel/blob';
 import { GameEngine } from './gameEngine.js';
@@ -108,6 +109,7 @@ export class CloudGame extends GameEngine {
     this.bestiary = [];
     this.book = [];
     Object.assign(this, fields);
+    this._restoreWorld(saved);
     for (const q of this.questions) q.isPrivate = true;
     this.players = new Map(players.map(p => [p.id, p]));
   }
@@ -130,6 +132,7 @@ export class CloudGame extends GameEngine {
     }
     const player = this._migratePlayer(structuredClone(raw));
     this.players.set(player.id, player);
+    syncWorldHeroes(this);
     this.data.personalHeroes ??= {};
     this.data.personalHeroes[player.id] = true;
     return {ok:true, id:player.id};
@@ -146,7 +149,7 @@ export class CloudGame extends GameEngine {
     return {ok:true, slot, savedAt:saved.savedAt, activeSlot:this.activeSlot};
   }
 
-  async loadFromSlot(name) {
+  async loadFromSlot(name, hostId) {
     const slot = this._sanitizeSlot(name);
     if (!Object.hasOwn(this.data.slots, slot)) throw new Error('Spielstand fehlt.');
     const ref = this.data.slots[slot];
@@ -156,7 +159,10 @@ export class CloudGame extends GameEngine {
       this.data.slots[slot] = {...saved, savedAt:ref.savedAt};
       this.data.activeSource = ref;
     } else if (slot !== this.activeSlot) delete this.data.activeSource;
+    const owner = this.data.slots[slot].worldHost;
+    if (hostId && owner && owner.playerId !== hostId) throw new Error('Dieser Spielstand hat eine andere Spielleitung.');
     this.restore({...this.data, active:slot});
+    this._activateWorld();
     for (const p of this.players.values()) p.connected = Boolean(this.data.owners[p.id]);
     this.emitState();
     return {ok:true, slot, activeSlot:slot, state:this.getFullStateForGM()};

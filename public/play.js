@@ -463,7 +463,7 @@
     reconnection: true,
     reconnectionDelay: 800,
     reconnectionDelayMax: 4000,
-    auth: { pin: getSavedPin() }
+    auth: { pin: getSavedPin(), worldCache:true }
   });
 
   // ==================== HELPERS ====================
@@ -877,6 +877,7 @@
       state.pendingReconnectWithPin = false;
       const player = res.player || res.state?.player;
       if (player?.id) {
+        if (res.heroKey) localStorage.setItem('dnd_key_' + player.id,res.heroKey);
         state.playerId = player.id;
         localStorage.setItem(STORAGE_KEY, player.id);
       }
@@ -910,10 +911,11 @@
     const heroKey = resume?.key || localStorage.getItem('dnd_key_' + playerId);
     socket.emit('player:reconnect', { playerId, pin, heroKey }, (res) => {
       if (res && res.ok && res.state) {
+        if (res.heroKey) localStorage.setItem('dnd_key_' + playerId,res.heroKey);
         if (resume) {
           state.playerId = playerId;
           localStorage.setItem(STORAGE_KEY, playerId);
-          localStorage.setItem('dnd_key_' + playerId, heroKey);
+          localStorage.setItem('dnd_key_' + playerId, res.heroKey || heroKey);
           resume = null;
           history.replaceState({}, '', location.pathname + location.search);
         }
@@ -965,10 +967,27 @@
     $('scene-card').scrollIntoView({block:'start'});
   });
   const playerGm = window.createPlayerGm(socket, showToast);
+  const atlas = window.createAtlas({socket,
+    journal: $('tab-journal'),
+    showJournal: () => switchTab('journal'),
+    propose(text) {
+      const draft = els.actionTextarea.value;
+      const combined = draft ? draft + ' ' + text : text;
+      if (combined.length > els.actionTextarea.maxLength) {
+        switchTab('action');
+        showToast({title: 'Bitte kürze deinen Entwurf', message: 'Das Ziel passt nicht mehr ins Aktionsfeld.'});
+        return;
+      }
+      prefillActionAndSwitch(combined);
+    }
+  });
+  $('gm-atlas').onclick = () => switchTab('journal');
 
   function applyPlayerState(newState) {
     if (!newState || !newState.player) return;
 
+    if (newState.reuseWorld && state.gameState?.player.id === newState.player.id)
+      newState.world = state.gameState.world;
     phone.update(newState);
     playerGm.update(newState);
     roomChat.update(newState.chat,newState.player.id,newState.activeSlot);
@@ -992,6 +1011,9 @@
     }
 
     state.gameState = newState;
+    const hasJournal = atlas.update(newState.world, newState.player.id);
+    document.querySelector('[data-tab="journal"]').hidden = $('gm-atlas').hidden = !hasJournal;
+    if (!hasJournal && state.activeTab === 'journal') switchTab('action');
     window.renderBestiary(newState.bestiary);
     window.showArt($('scene-picture'),newState.scene?.imageUrl);
     if (state.inspectorModal.open) {
@@ -1982,7 +2004,10 @@
   }
 
   // ==================== TABS ====================
+  const tabOffsets = new Map();
   function switchTab(tabName) {
+    const area = document.querySelector('.tab-content-area');
+    tabOffsets.set(state.activeTab, area.scrollTop);
     state.activeTab = tabName;
 
     document.querySelectorAll('.nav-tab').forEach((btn) => {
@@ -1995,9 +2020,11 @@
     if(tabName==='chat') roomChat.read();
     $('tab-action').classList.toggle('active', tabName === 'action');
     $('tab-hero').classList.toggle('active', tabName === 'hero');
+    $('tab-journal').classList.toggle('active', tabName === 'journal');
     $('tab-whispers').classList.toggle('active', tabName === 'whispers');
     $('tab-gm').classList.toggle('active', tabName === 'gm');
     if (tabName === 'gm') playerGm.onOpen();
+    area.scrollTop = tabOffsets.get(tabName) || 0;
 
     if (tabName === 'whispers') {
       state.unreadWhispers = 0;
@@ -2623,8 +2650,13 @@
     if (!state.playerId) return;
     els.leaveConfirmBtn.disabled = true;
 
-    socket.emit('player:leave', { playerId: state.playerId }, () => {
+    socket.timeout(15000).emit('player:leave', { playerId: state.playerId }, (err,reply) => {
       els.leaveConfirmBtn.disabled = false;
+      if (err || !reply?.ok) {
+        showToast({title:'Verlassen nicht bestätigt',message:reply?.error || 'Bitte die Verbindung prüfen.'});
+        return;
+      }
+      atlas.update(null);
       els.leaveModal.classList.add('hidden');
       localStorage.removeItem(STORAGE_KEY);
       state.playerId = null;
@@ -3425,7 +3457,7 @@
   });
 
   // ==================== INIT ====================
-  fetch(adventure.url('/api/state')).then((res) => res.json()).then(({ campaign }) => {
+  fetch(adventure.url('/api/state?campaign=1')).then((res) => res.json()).then(({ campaign }) => {
     $('join-adventure').textContent = `Du trittst „${campaign.title}“ bei. Erstelle deinen Helden, Einstieg jederzeit möglich!`;
   }).catch(() => {});
   initSpeechRecognition();

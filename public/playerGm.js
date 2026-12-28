@@ -10,7 +10,6 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
       url: 'https://api.openai.com/v1/chat/completions',
       modelsUrl: 'https://api.openai.com/v1/models',
       defaultModel: 'gpt-4.1-mini',
-      suggestions: ['gpt-4.1-mini', 'gpt-4.1', 'gpt-4o-mini', 'gpt-4o', 'gpt-5-mini', 'gpt-5']
     },
     gemini: {
       label: 'Google Gemini',
@@ -18,15 +17,13 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
       url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
       modelsUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/models',
       defaultModel: 'gemini-2.5-flash',
-      suggestions: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.5-flash-lite']
     },
     anthropic: {
       label: 'Anthropic (Claude)',
       format: 'anthropic',
       url: 'https://api.anthropic.com/v1/messages',
-      modelsUrl: null,
+      modelsUrl: 'https://api.anthropic.com/v1/models',
       defaultModel: 'claude-sonnet-4-5',
-      suggestions: ['claude-sonnet-4-5', 'claude-haiku-4-5', 'claude-opus-4-5']
     },
     openrouter: {
       label: 'OpenRouter',
@@ -34,7 +31,6 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
       url: 'https://openrouter.ai/api/v1/chat/completions',
       modelsUrl: 'https://openrouter.ai/api/v1/models',
       defaultModel: 'openai/gpt-4.1-mini',
-      suggestions: ['openai/gpt-4.1-mini', 'google/gemini-2.5-flash', 'anthropic/claude-sonnet-4.5']
     },
     custom: {
       label: 'Eigener Anbieter (OpenAI-kompatibel)',
@@ -42,7 +38,6 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
       url: '',
       modelsUrl: null,
       defaultModel: '',
-      suggestions: [],
       keyOptional: true
     }
   };
@@ -50,10 +45,12 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
   const KEYS = {
     config: 'camelbob.gm.config',
     sessionKey: 'camelbob.gm.sessionKey',
+    sessionEndpoint: 'camelbob.gm.sessionEndpoint',
+    savedEndpoint: 'camelbob.gm.savedEndpoint',
     savedKey: 'camelbob.gm.savedKey',
     leaseId: window.adventure.key('camelbob.gm.leaseId'),
     active: window.adventure.key('camelbob.gm.active'),
-    usage: 'camelbob.gm.usage'
+    usage: window.adventure.key('camelbob.gm.usage')
   };
 
   const PRIORITY = { question: 4, rolls: 3, actions: 2, manual: 1 };
@@ -106,6 +103,14 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
   let vaultLoading = false;
   let vaultTimer = null;
 
+  const mainConfig = () => ({
+    providerId:providerEl.value, model:modelEl.value.trim(), apiKey:apiKeyEl.value.trim(), base:baseUrlEl.value.trim()
+  });
+  const roles = window.CamelbobRoles.panel({
+    providers:PROVIDERS, main:mainConfig, urlFor:resolveChatUrl, modelsUrl:resolveModelsUrl, run:runGmTurn
+  });
+  configCardEl.querySelector('.gm-privacy-box').append(' Die Leitung ist eine Vertrauensrolle. Dieser Browser und die gewählten KI-Anbieter verarbeiten auch geheime Weltinformationen.');
+
   function getHeroKey(playerId) {
     if (!playerId) return '';
     return (localStorage.getItem('dnd_key_' + playerId) || '').trim();
@@ -157,11 +162,11 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
     if (!rememberKeyEl.checked || !socket.connected || !playerId) return;
     const providerId = providerEl.value;
     const apiKey = apiKeyEl.value.trim();
-    if (!apiKey && providerId !== 'custom') return;
+    if ((!apiKey && providerId !== 'custom') || !resolveChatUrl(providerId,baseUrlEl.value)) return;
     const data = {
       provider: providerId,
       model: modelEl.value.trim(),
-      baseUrl: baseUrlEl.value.trim(),
+      baseUrl: /[?#@]/.test(baseUrlEl.value) ? '' : baseUrlEl.value.trim(),
       apiKey,
       autoRun: autoRunEl.checked
     };
@@ -206,6 +211,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
     const startedConfigKey = getStoredKey();
     try {
       const reply = await socket.timeout(12000).emitWithAck('gm:vault_load', {});
+      if (gameState?.player?.id !== playerId) return;
       vaultLoadedFor = playerId;
       if (!reply?.ok) return;
       if (!reply.vault) {
@@ -221,7 +227,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
       } else if (reply.vault.mode === 'plain' && reply.vault.data) {
         data = reply.vault.data;
       }
-      if (!data || typeof data !== 'object') return;
+      if (!data || typeof data !== 'object' || gameState?.player?.id !== playerId) return;
       if (apiKeyEl.value !== startedValue || (startedValue.trim() && startedValue !== startedConfigKey)) return;
       if (PROVIDERS[data.provider]) providerEl.value = data.provider;
       baseUrlEl.value = data.baseUrl || '';
@@ -254,7 +260,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
     const cfg = {
       provider: providerEl.value,
       model: modelEl.value.trim(),
-      baseUrl: baseUrlEl.value.trim(),
+      baseUrl: /[?#@]/.test(baseUrlEl.value) ? '' : baseUrlEl.value.trim(),
       rememberKey: rememberKeyEl.checked,
       autoRun: autoRunEl.checked
     };
@@ -262,22 +268,39 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
   }
 
   function getStoredKey() {
-    return (sessionStorage.getItem(KEYS.sessionKey) || localStorage.getItem(KEYS.savedKey) || '').trim();
+    const url = resolveChatUrl(providerEl.value,baseUrlEl.value);
+    if (!url) return '';
+    // Legacy profiles predate endpoint bindings. Bind once when loading.
+    for (const [storage,keyId,endpointId] of [[sessionStorage,KEYS.sessionKey,KEYS.sessionEndpoint],[localStorage,KEYS.savedKey,KEYS.savedEndpoint]]) {
+      const key = storage.getItem(keyId);
+      const endpoint = storage.getItem(endpointId);
+      if (key && (!endpoint || endpoint === url)) {
+        if (!endpoint) storage.setItem(endpointId,url);
+        return key.trim();
+      }
+    }
+    return '';
   }
 
   function persistKey(value) {
     const key = String(value || '').trim();
-    if (key) {
-      sessionStorage.setItem(KEYS.sessionKey, key);
-      if (rememberKeyEl.checked) localStorage.setItem(KEYS.savedKey, key);
-      else localStorage.removeItem(KEYS.savedKey);
-    } else {
-      sessionStorage.removeItem(KEYS.sessionKey);
-      localStorage.removeItem(KEYS.savedKey);
+    const endpoint = resolveChatUrl(providerEl.value,baseUrlEl.value);
+    for (const [storage,keyId,endpointId,keep] of [
+      [sessionStorage,KEYS.sessionKey,KEYS.sessionEndpoint,true],
+      [localStorage,KEYS.savedKey,KEYS.savedEndpoint,rememberKeyEl.checked]
+    ]) {
+      if (key && endpoint && keep) {
+        storage.setItem(endpointId,endpoint);
+        storage.setItem(keyId,key);
+      } else {
+        storage.removeItem(keyId);
+        storage.removeItem(endpointId);
+      }
     }
   }
 
   function setFeedback(text, isError = false) {
+    roles.feedback(text,isError);
     feedbackEl.textContent = text || '';
     feedbackEl.dataset.error = isError ? 'true' : 'false';
   }
@@ -290,9 +313,8 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
     const p = PROVIDERS[providerId] || PROVIDERS.openai;
     if (providerId !== 'custom') return p.url;
     const base = normalizeBaseUrl(customBase);
-    if (!base) return '';
+    if (!/^https?:\/\//i.test(base) || /[?#@]/.test(base)) return '';
     if (base.endsWith('/chat/completions')) return base;
-    if (/\/v\d+(?:beta)?$/i.test(base)) return base + '/chat/completions';
     return base + '/chat/completions';
   }
 
@@ -300,7 +322,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
     const p = PROVIDERS[providerId] || PROVIDERS.openai;
     if (providerId !== 'custom') return p.modelsUrl;
     const base = normalizeBaseUrl(customBase);
-    if (!base) return null;
+    if (!/^https?:\/\//i.test(base) || /[?#@]/.test(base)) return '';
     if (base.endsWith('/chat/completions')) return base.slice(0, -'/chat/completions'.length) + '/models';
     if (base.endsWith('/models')) return base;
     return base + '/models';
@@ -318,14 +340,14 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
   function applyProviderUi(resetModel = false) {
     const p = PROVIDERS[providerEl.value] || PROVIDERS.openai;
     baseUrlWrap.hidden = providerEl.value !== 'custom';
-    fetchModelsBtn.hidden = providerEl.value === 'anthropic';
+    fetchModelsBtn.hidden = false;
     apiKeyEl.placeholder = p.keyOptional ? 'Optionaler API-Schlüssel …' : 'API-Schlüssel (bleibt nur hier) …';
     if (resetModel) {
       modelEl.value = p.defaultModel || '';
     } else if (!modelEl.value.trim() && p.defaultModel) {
       modelEl.value = p.defaultModel;
     }
-    populateModelSuggestions(p.suggestions || []);
+    populateModelSuggestions([]);
     saveConfig();
   }
 
@@ -353,9 +375,10 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
     const myId = gameState?.player?.id;
     const isMe = active && (!host || host.playerId === myId);
     const sameHeroOtherDevice = !isMe && Boolean(host && host.playerId === myId);
-    const otherOnline = !isMe && !sameHeroOtherDevice && Boolean(host && host.online);
-    const otherOffline = !isMe && !sameHeroOtherDevice && Boolean(host && !host.online);
+    const otherOnline = !isMe && !sameHeroOtherDevice && Boolean(host && (host.online || host.reserved));
+    const otherOffline = !isMe && !sameHeroOtherDevice && Boolean(host && !host.online && !host.reserved);
 
+    roles.refresh(gameState,isMe,running);
     activeControlsEl.hidden = !isMe;
     savesCardEl.hidden = !isMe;
     startBtn.hidden = isMe;
@@ -379,7 +402,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
 
     if (otherOnline) {
       lockNoticeEl.hidden = false;
-      lockNoticeEl.textContent = `🔒 ${host.name} stellt aktuell die Spielleitung. Du kannst übernehmen, sobald ${host.name} die Rolle freigibt oder offline geht.`;
+      lockNoticeEl.textContent = !host.playerId ? 'Die externe Spielleitung kann einem Helden die Leitung übergeben.' : host.reserved ? 'Bei aktiver Welt muss die bisherige Leitung zuerst freigeben.' : `🔒 ${host.name} stellt aktuell die Spielleitung. Du kannst übernehmen, sobald ${host.name} die Rolle freigibt oder offline geht.`;
     } else {
       lockNoticeEl.hidden = true;
       lockNoticeEl.textContent = '';
@@ -430,10 +453,18 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
   }
 
   providerEl.addEventListener('change', () => {
+    apiKeyEl.value = '';
+    persistKey('');
     applyProviderUi(true);
+    renderStatus();
     scheduleVaultSync();
   });
+  baseUrlEl.addEventListener('input', () => {
+    apiKeyEl.value = '';
+    persistKey('');
+  });
   baseUrlEl.addEventListener('change', () => {
+    renderStatus();
     saveConfig();
     scheduleVaultSync();
   });
@@ -474,24 +505,13 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
     fetchModelsBtn.disabled = true;
     setFeedback('Lade verfügbare Modelle …');
     try {
-      const headers = {};
-      if (key) headers.Authorization = `Bearer ${key}`;
-      const res = await fetch(url, { method: 'GET', headers, signal: AbortSignal.timeout?.(15000) });
-      if (!res.ok) throw new Error(formatHttpError(res.status, await safeReadText(res)));
-      const data = await res.json();
-      let ids = (Array.isArray(data?.data) ? data.data : [])
-        .map((m) => String(m?.id || '').replace(/^models\//, ''))
-        .filter(Boolean);
-      if (providerId === 'openai') {
-        const filtered = ids.filter((id) => /^(gpt-|o[1-9]|chatgpt-)/i.test(id));
-        if (filtered.length) ids = filtered;
-      }
-      ids = [...new Set(ids)].sort();
+      const ids = await window.CamelbobRoles.models(mainConfig(),url);
       if (!ids.length) {
         setFeedback('Verbindung OK, aber keine Modelle in der Antwort gefunden.');
       } else {
         populateModelSuggestions(ids);
-        if (!modelEl.value.trim()) modelEl.value = ids[0];
+        if (!modelEl.value.trim()) { modelEl.value = ids[0]; saveConfig(); }
+        modelEl.focus();
         setFeedback(`Verbindung OK · ${ids.length} Modelle geladen.`);
       }
     } catch (err) {
@@ -501,26 +521,12 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
     }
   });
 
-  async function safeReadText(res) {
-    try {
-      return await res.text();
-    } catch {
-      return '';
-    }
-  }
-
-  function formatHttpError(status, body) {
-    let detail = '';
-    try {
-      const parsed = JSON.parse(body);
-      detail = parsed?.error?.message || parsed?.message || '';
-    } catch {
-      detail = String(body || '').slice(0, 140);
-    }
-    if (status === 401 || status === 403) return 'API-Schlüssel ungültig oder ohne Berechtigung.' + (detail ? ` (${detail})` : '');
-    if (status === 429) return 'Anfragenlimit oder Guthaben erschöpft (HTTP 429).' + (detail ? ` (${detail})` : '');
-    if (status === 404) return 'Modell oder Endpunkt nicht gefunden (HTTP 404).' + (detail ? ` (${detail})` : '');
-    return `Anbieter-Fehler (HTTP ${status}).` + (detail ? ` ${detail}` : '');
+  function formatHttpError(status) {
+    // Upstream errors can echo API keys. Only expose the status code.
+    if (status === 401 || status === 403) return 'API-Schlüssel ungültig oder ohne Berechtigung.';
+    if (status === 429) return 'Anfragenlimit oder Guthaben erschöpft (HTTP 429).';
+    if (status === 404) return 'Modell oder Endpunkt nicht gefunden (HTTP 404).';
+    return `Anbieter-Fehler (HTTP ${status}).`;
   }
 
   function formatFetchError(err) {
@@ -590,7 +596,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
       active = true;
       paused = false;
       leaseId = reply.leaseId;
-      spec = { prompt: reply.prompt, tools: reply.tools };
+      spec = { prompt: reply.prompt, tools: reply.tools, guides: reply.guides };
       sessionStorage.setItem(KEYS.leaseId, leaseId);
       sessionStorage.setItem(KEYS.active, '1');
       renderStatus();
@@ -611,13 +617,14 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
 
   async function releaseHost() {
     const oldLease = leaseId;
-    deactivateLocal('Spielleitung freigegeben. Ein anderer Spieler kann jetzt übernehmen.');
-    if (oldLease && socket.connected) {
-      try {
-        await socket.timeout(10000).emitWithAck('gm:release', { leaseId: oldLease });
-      } catch {
-        // ignore network errors on release
-      }
+    if (!oldLease || !socket.connected) return setFeedback('Zum Freigeben bitte wieder verbinden.',true);
+    abortCtrl?.abort();
+    try {
+      const result = await socket.timeout(10000).emitWithAck('gm:release', { leaseId: oldLease });
+      if (!result?.ok) throw new Error();
+      deactivateLocal('Spielleitung freigegeben. Ein anderer Spieler kann jetzt übernehmen.');
+    } catch {
+      setFeedback('Freigabe nicht bestätigt. Bitte erneut versuchen.',true);
     }
   }
 
@@ -686,6 +693,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
   // Narrating, requesting rolls or answering the last question completes the turn.
   // Another request would only fetch a closing remark that nobody sees.
   function turnComplete(turn, results) {
+    if (turn.narrated) return true;
     if (results.some((r) => !r.ok)) return false;
     if (turn.openQuestions > 0) return turn.answered >= turn.openQuestions;
     return turn.narrated || results.some((r) => r.name === 'request_roll');
@@ -715,7 +723,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
       headers['X-Title'] = 'Camelbob';
     }
     const res = await fetch(url, {
-      method: 'POST',
+      method: 'POST', redirect:'error',
       headers,
       signal,
       body: JSON.stringify({
@@ -725,13 +733,13 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
         tool_choice: 'auto'
       })
     });
-    if (!res.ok) throw new Error(formatHttpError(res.status, await safeReadText(res)));
+    if (!res.ok) throw new Error(formatHttpError(res.status));
     return res.json();
   }
 
   async function callAnthropicFormat({ url, apiKey, model, system, messages, tools, signal }) {
     const res = await fetch(url, {
-      method: 'POST',
+      method: 'POST', redirect:'error',
       headers: {
         'content-type': 'application/json',
         'x-api-key': apiKey,
@@ -748,7 +756,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
         tools
       })
     });
-    if (!res.ok) throw new Error(formatHttpError(res.status, await safeReadText(res)));
+    if (!res.ok) throw new Error(formatHttpError(res.status));
     return res.json();
   }
 
@@ -764,10 +772,34 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
   }
 
   async function execTool(name, args, turn) {
-    if (name === 'narrate' && turn.narrated) {
+    if (['narrate','expand_map'].includes(name) && turn.narrated) {
       return { ok: false, error: 'In diesem Zug wurde bereits erzählt. Beende den Zug und warte auf die Spieler.' };
     }
-    const reply = await socket.timeout(15000).emitWithAck('gm:tool', { leaseId, name, args, skipWaiting: turn.skipWaiting });
+    if (name === 'expand_map') return turn.workflow.expand(args);
+    if (name === 'narrate' && turn.sceneFailures >= 2)
+      throw new Error('Szene noch nicht veröffentlicht. ' + turn.sceneError);
+    const payload = { leaseId, name, args, skipWaiting: turn.skipWaiting };
+    const transactional = name === 'prepare_world' || name === 'narrate';
+    if (transactional) {
+      payload.world_revision = turn.revision;
+      payload.request_id = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('.');
+    }
+    const send = () => socket.timeout(20000).emitWithAck('gm:tool',payload);
+    let reply;
+    try { reply = await send(); }
+    catch (err) {
+      if (!transactional || !socket.connected || !active || leaseId !== payload.leaseId) throw err;
+      reply = await send(); // Lost acknowledgement. Same revision and request ID.
+    }
+    if (reply?.code === 'STALE_WORLD') throw Object.assign(new Error('Spielstand inzwischen geändert. Bitte nochmals reagieren.'), {code:reply.code});
+    if (transactional && reply?.ok) turn.revision = reply.result.worldRevision;
+    if (name === 'narrate' && !reply?.ok) {
+      turn.sceneFailures = (turn.sceneFailures || 0) + 1;
+      turn.sceneError = reply?.error || 'Ungültige Weltänderungen.';
+    }
+    if (name === 'narrate' && reply?.ok && reply.result.illustrate && reply.result.artId) {
+      turn.art = {artId:reply.result.artId, scene:args};
+    }
     if (name === 'narrate' && reply?.ok) turn.narrated = true;
     if (name === 'answer_question' && reply?.ok) turn.answered++;
     if (reply?.code === 'WAITING') {
@@ -793,7 +825,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
     const apiKey = apiKeyEl.value.trim();
     const model = modelEl.value.trim();
     const url = resolveChatUrl(providerId, baseUrlEl.value);
-    if (!url || !model || (!apiKey && !provider.keyOptional)) {
+    if (reason !== 'prepare' && (!url || !model || (!apiKey && !provider.keyOptional))) {
       setFeedback('Bitte Anbieter, Modell und API-Schlüssel prüfen.', true);
       return;
     }
@@ -817,6 +849,23 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
       }
 
       const s = stateReply.state;
+      turn.revision = s.worldRevision;
+      const signal = abortCtrl.signal;
+      const execute = (name,args) => {
+        signal.throwIfAborted();
+        return execTool(name,args,turn);
+      };
+      const count = (role,usage) => {
+        const used = {sent:0,received:0,requests:0,cached:0};
+        addUsage(used,usage);
+        roles.usage(role,used.sent+used.received,1);
+      };
+      turn.workflow = window.CamelbobRoles.workflow({ui:roles,state:s,guides:spec.guides,signal,
+        usage:count,execute,feedback:setFeedback});
+      if (reason === 'prepare') {
+        await turn.workflow.prepare(true);
+        return setFeedback('Welt gespeichert. Der Rundenzähler bleibt unverändert.');
+      }
       const pendingQuestions = Array.isArray(s.pendingQuestions) ? s.pendingQuestions : [];
       const activePlayers = (s.players || []).filter((p) => p.awaited);
       const pendingRolls = activePlayers.filter((p) => p.pendingRoll);
@@ -833,6 +882,21 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
         return;
       }
 
+      let warning = '';
+      if (task !== 'question') {
+        await turn.workflow.prepare();
+        try { await turn.workflow.digest(); }
+        catch (e) {
+          signal.throwIfAborted();
+          if (e.code === 'STALE_WORLD') throw e;
+          warning = ' Chronik ausstehend. ' + formatFetchError(e);
+        }
+      }
+      if (s.world) delete s.world.chapter;
+      const tools = task === 'question' ? spec.tools.filter(t=>['look_up','get_game_state','answer_question'].includes(t.function.name)) :
+        s.world?.settings.enabled ? [...spec.tools,window.CamelbobRoles.expandTool] : spec.tools;
+      const allowed = new Set(tools.map(t=>t.function.name));
+      const invoke = (name,args) => allowed.has(name) ? execute(name,args) : {ok:false,error:'Unbekanntes Werkzeug.'};
       setFeedback(task === 'question' ? 'Beantworte private Rückfrage …' : 'Spielleiter überlegt …');
 
       const userText =
@@ -846,7 +910,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
       let toolCount = 0;
 
       if (provider.format === 'anthropic') {
-        const anthropicTools = spec.tools.map((t) => ({
+        const anthropicTools = tools.map((t) => ({
           name: t.function.name,
           description: t.function.description,
           input_schema: t.function.parameters
@@ -880,7 +944,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
           const toolResults = [];
           const results = [];
           for (const use of uses) {
-            const reply = await execTool(use.name, use.input || {}, turn);
+            const reply = await invoke(use.name, use.input || {});
             if (reply?.aborted) return;
             if (turn.waiting) return setFeedback(turn.waiting);
             toolCount++;
@@ -908,7 +972,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
             apiKey,
             model,
             messages,
-            tools: spec.tools,
+            tools,
             signal: abortCtrl.signal
           });
           addUsage(turn, data?.usage);
@@ -941,7 +1005,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
               });
               continue;
             }
-            const reply = await execTool(name, parsedArgs, turn);
+            const reply = await invoke(name, parsedArgs);
             if (reply?.aborted) return;
             if (turn.waiting) return setFeedback(turn.waiting);
             toolCount++;
@@ -957,15 +1021,33 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
         }
       }
 
+      if (turn.sceneError && !turn.narrated) throw new Error('Szene noch nicht veröffentlicht. ' + turn.sceneError);
+      if (task === 'question' && turn.answered >= turn.openQuestions && allActed && !pendingRolls.length) {
+        lastAutoKey = '';
+        maybeAutoTrigger();
+      }
+      if (turn.art && roles.illustrate()) {
+        setFeedback('Szene veröffentlicht. Illustrator arbeitet …');
+        try {
+          const imageBase64 = await window.CamelbobRoles.illustrate({
+            config:roles.config('art'),scene:turn.art.scene,signal,usage:u=>count('art',u)
+          });
+          const result = await execute('attach_artwork',{artId:turn.art.artId,imageBase64,mimeType:'image/jpeg'});
+          if (!result?.ok) throw new Error(result?.error || 'Bild konnte nicht gespeichert werden.');
+        } catch (e) {
+          warning += ' Ohne Bild. ' + formatFetchError(e);
+        }
+      }
       const when = new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
       setFeedback(
-        didMutate
+        (didMutate
           ? `Zug ausgeführt (${when} · ${toolCount} Aktion${toolCount === 1 ? '' : 'en'}).`
-          : `Fertig (${when}) – keine Spieländerung.`
+          : `Fertig (${when}) – keine Spieländerung.`) + warning, Boolean(warning)
       );
     } catch (err) {
       setFeedback(formatFetchError(err), true);
     } finally {
+      roles.usage('gm',turn.sent + turn.received,turn.requests);
       showUsage(turn);
       abortCtrl = null;
       running = false;
@@ -998,7 +1080,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
     }
 
     if (allActed && nowRollIds.size === 0) {
-      const key = `actions:${gameState.activeSlot}:${gameState.round}:${gameState.narrationId || ''}:${party.map((p) => p.id).sort().join(',')}`;
+      const key = `actions:${gameState.activeSlot}:${gameState.round}:${gameState.narrationId || ''}:${party.map((p) => p.id + ':' + p.pendingActionAt).sort().join(',')}`;
       if (key !== lastAutoKey) {
         lastAutoKey = key;
         scheduleTurn('actions');
@@ -1077,6 +1159,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
 
   async function loadSlot(slot) {
     if (!active || !leaseId) return;
+    if (running) return setFeedback('Bitte warte, bis der aktuelle Schritt abgeschlossen ist.',true);
     if (!confirm(`Spielstand „${slot}“ wirklich laden? Ungespeicherter Fortschritt im aktiven Stand könnte verloren gehen.`)) return;
     try {
       const reply = await socket.timeout(15000).emitWithAck('gm:load_slot', { leaseId, slot });
@@ -1143,6 +1226,12 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
   }
 
   function stop() {
+    clearTimeout(vaultTimer);
+    gameState = null;
+    vaultLoadedFor = null;
+    roles.clearSecrets();
+    apiKeyEl.value = '';
+    persistKey('');
     deactivateLocal('');
   }
 

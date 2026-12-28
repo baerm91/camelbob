@@ -181,7 +181,7 @@ function playerView(p, awaited) {
 // situation, not on how long the campaign has been running.
 export function turnState(game, { isAwaited, art = false } = {}) {
   const history = game.narrationHistory;
-  const bookEmpty = game.book.length === 0 && history.length > 1;
+  const bookEmpty = !game.world && game.book.length === 0 && history.length > 1;
   const scenes = history.slice(bookEmpty ? -8 : -3);
   const { title, description, prologue, mood, suggestedOptions, artId, imageUrl } = game.scene;
   const state = {
@@ -252,7 +252,20 @@ export async function lookUp(game, query) {
   const terms = [...new Set(words(text))].filter((w) => w.length >= 3 && !COMMON.has(w));
   if (!terms.length) throw new Error('Bitte einen Namen oder ein Stichwort angeben.');
   const scenes = [...await archivedScenes(game), ...game.narrationHistory];
+  // Only a verified GM can call look_up. Remote locations, dormant quests and
+  // NPCs stay searchable even when outside the current turn's context budget.
+  const w = game.world;
   const candidates = [
+    ...(w ? [...w.entities,...w.quests,...w.features].map(item=>({
+      title: [item.id,item.name || item.title].join(' '),
+      body: [item.description,...(item.memory || []),...(item.history || [])].join(' '),
+      bonus: 5,
+      view: () => {
+        const {points,history,memory,...facts} = item;
+        return {...facts,history:history?.slice(-10),memory:memory?.slice(-10),
+          ...(points && (points.length <= 8 ? {points} : {points:[points[0],points.at(-1)],endpointsOnly:true}))};
+      }
+    })) : []),
     ...game.book.map((e) => ({ title: e.name, body: `${e.text} ${e.secret || ''}`, bonus: 3, view: () => noteView(e, game) })),
     ...game.bestiary.map((b) => ({ title: b.name, body: b.description, bonus: 2, view: () => beastView(b) })),
     ...game.chronicle.map((c) => ({

@@ -113,13 +113,20 @@ export class Adventures {
       try {
         const { engine } = await this.get(id);
         await engine.refresh?.();
-        const { campaign, scene, players, gmHost } = engine.getPublicState();
+        const {campaign, scene} = engine;
+        const players = [...engine.players.values()];
+        const gmHost = engine.getGmHostInfo();
         return {
           id,
           title: campaign.title,
+          world: engine.world ? {
+            ready:engine.world.stage === 'ready' && !!engine.narrationHistory.length,
+            enabled:engine.world.settings.enabled,
+            day:engine.narrationHistory.length ? Math.floor(engine.world.minutes / 1440) + 1 : null
+          } : null,
           status: campaign.status,
           scene: engine.narrationHistory.length ? scene.title : null,
-          gm: gmHost && { name: gmHost.name, online: gmHost.online },
+          gm: gmHost && { name: gmHost.name, online: gmHost.online, external:gmHost.external },
           heroes: players.map(({ id, name, icon, level, className, connected, paused }) =>
             ({ id, name, icon, level, className, connected, paused }))
         };

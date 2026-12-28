@@ -1,0 +1,15 @@
+.gm-roles, .gm-roles details, .gm-roles .gm-field {min-width:0}
+.gm-roles {display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.gm-roles details {border-top:1px solid var(--border-subtle)}
+.gm-roles summary {cursor:pointer;padding:13px 0;color:var(--gold);font:600 14px var(--font-sans);overflow-wrap:anywhere}
+.gm-roles summary small {color:var(--text-secondary);font-weight:400}
+.gm-roles .role-fields {display:grid;gap:10px;grid-template-columns:minmax(0,1fr);padding-bottom:10px}
+.gm-roles [hidden] {display:none!important}
+.gm-roles .gm-row {flex-wrap:wrap}
+.gm-roles .gm-row input {min-width:90px}
+.gm-roles .gm-row button {min-height:42px}
+.gm-roles .role-meter {display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:6px 0;font:13px var(--font-sans);color:var(--text-secondary)}
+.gm-roles .role-meter span {font-variant-numeric:tabular-nums;color:var(--text-primary)}
+.gm-roles .gm-feedback[data-error="true"] {color:#fca5a5}
+.gm-roles select {min-width:0;text-overflow:ellipsis}
+.gm-config-card {grid-template-columns:minmax(0,1fr)}

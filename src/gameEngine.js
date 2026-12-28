@@ -1,3 +1,4 @@
+import { prepareWorld, applyWorld, worldView, worldContext, restoreWorld, syncWorldHeroes } from './world.js';
 import { EventEmitter } from 'events';
 import crypto from 'crypto';
 import fs from 'fs';
@@ -171,13 +172,22 @@ export class GameEngine extends EventEmitter {
         const slot = this._sanitizeSlot(JSON.parse(fs.readFileSync(marker, 'utf8')));
         if (this.loadFromDisk(this._getSlotPath(slot))) this.activeSlot = slot;
         else throw new Error('Aktiver Spielstand konnte nicht geladen werden.');
-      } else {
-        this.loadFromDisk();
+      } else if (fs.existsSync(this.savePath) && !this.loadFromDisk()) {
+        throw new Error('Spielstand konnte nicht geladen werden. Die Datei bleibt unverändert.');
       }
     }
   }
 
+  _restoreWorld(data) {
+    this.world = restoreWorld(data.world);
+    this.worldRevision = data.worldRevision || ('legacy-' + (data.savedAt || 0));
+    this.worldRequests = data.worldRequests || [];
+    this.resumeHashes = data.resumeHashes || {};
+    this.worldHost = data.worldHost || null;
+  }
+
   _initEmptyState() {
+    this._restoreWorld({worldRevision: crypto.randomUUID()});
     this.campaign = {
       title: 'Chroniken der Taverne',
       setting: 'D&D 5e Klassische Fantasy',
@@ -237,7 +247,12 @@ export class GameEngine extends EventEmitter {
 
   _buildSavePayload() {
     return {
-      version: 3,
+      version: 4,
+      world: this.world,
+      worldRevision: this.worldRevision,
+      worldRequests: this.worldRequests,
+      resumeHashes: this.resumeHashes,
+      worldHost:this.worldHost,
       savedAt: Date.now(),
       campaign: this.campaign,
       scene: this.scene,
@@ -409,7 +424,9 @@ export class GameEngine extends EventEmitter {
     try {
       const rawText = fs.readFileSync(filePath, 'utf8');
       const data = JSON.parse(rawText);
+      restoreWorld(data.world); // Reject incompatible versions before touching live state.
       this._initEmptyState();
+      this._restoreWorld(data);
       if (data.campaign) this.campaign = { ...this.campaign, ...data.campaign };
       if (data.scene) {
         this.scene = {
@@ -449,7 +466,7 @@ export class GameEngine extends EventEmitter {
       }
       return true;
     } catch (err) {
-      console.error('[GameEngine] Konnte Savegame nicht laden, starte neu:', err.message);
+      console.error('[GameEngine] Konnte Savegame nicht laden:', err.message);
       return false;
     }
   }
@@ -507,7 +524,7 @@ export class GameEngine extends EventEmitter {
     return { ok: true, slot, savedAt: payload.savedAt, activeSlot: this.activeSlot };
   }
 
-  loadFromSlot(slotName) {
+  loadFromSlot(slotName, hostId) {
     const slot = this._sanitizeSlot(slotName);
     const targetPath = this._getSlotPath(slot);
     if (!fs.existsSync(targetPath)) {
@@ -518,15 +535,32 @@ export class GameEngine extends EventEmitter {
       this._saveTimer = null;
       this._writePayloadAtomic(this._getSlotPath(this.activeSlot), this._buildSavePayload());
     }
+    if (hostId) {
+      const owner = JSON.parse(fs.readFileSync(targetPath,'utf8')).worldHost;
+      if (owner && owner.playerId !== hostId) throw new Error('Dieser Spielstand hat eine andere Spielleitung.');
+    }
     const ok = this.loadFromDisk(targetPath);
     if (!ok) {
       throw new Error(`Speicherstand '${slot}' konnte nicht gelesen werden.`);
     }
     this._writePayloadAtomic(this.savePath + '.active', slot);
     this.activeSlot = slot;
+    this._activateWorld();
     this.logEvent('system', `📂 Spielstand „${slot}“ geladen.`);
     this.emitState();
     return { ok: true, slot, activeSlot: this.activeSlot, state: this.getFullStateForGM() };
+  }
+
+  _activateWorld() {
+    // A named copy can have the same revision as its source slot. A response
+    // generated before switching slots must never be applied to that copy.
+    if (!this.world) return;
+    this.worldRevision = crypto.randomUUID();
+    const host = this.data?.gmHost || this.gmHost;
+    if (this.worldHost && this.worldHost.playerId !== host?.playerId) {
+      if (this.data) delete this.data.gmHost;
+      else this.gmHost = null;
+    }
   }
 
   deleteSaveSlot(slotName) {
@@ -538,6 +572,7 @@ export class GameEngine extends EventEmitter {
     if (!fs.existsSync(targetPath)) {
       throw new Error(`Speicherstand '${slot}' nicht gefunden.`);
     }
+    if (this.activeSlot === slot && this.world) throw new Error('Bitte zuerst einen anderen Spielstand laden.');
     if (this.activeSlot === slot) fs.rmSync(this.savePath + '.active', { force: true });
     fs.unlinkSync(targetPath);
     if (this.activeSlot === slot) {
@@ -549,6 +584,7 @@ export class GameEngine extends EventEmitter {
 
   resetGame({ keepHeroes = false } = {}) {
     if (keepHeroes) this._closeAdventure();
+    const resumeHashes = this.resumeHashes;
     const preservedPlayers = keepHeroes ? Array.from(this.players.values()) : [];
     const preservedBestiary = this.bestiary;
     const preservedBook = this.book;
@@ -556,6 +592,7 @@ export class GameEngine extends EventEmitter {
     this._initEmptyState();
 
     if (keepHeroes && preservedPlayers.length > 0) {
+      this.resumeHashes = resumeHashes;
       this.chronicle = preservedChronicle;
       this.bestiary = preservedBestiary;
       this.book = preservedBook;
@@ -698,6 +735,7 @@ export class GameEngine extends EventEmitter {
 
     const midAdventure = this.campaign.status !== 'lobby';
     this.players.set(id, player);
+    syncWorldHeroes(this);
     if (midAdventure) {
       this.logEvent(
         'join',
@@ -1239,6 +1277,7 @@ export class GameEngine extends EventEmitter {
     const p = this.players.get(playerId);
     if (!p) return null;
     this.players.delete(playerId);
+    syncWorldHeroes(this);
     this.logEvent('leave', `🚪 ${p.icon} ${p.name} (${p.className}) hat die Gruppe verlassen (Drop-Out).`);
     this.emit('player_left', {
       playerId: p.id,
@@ -1281,6 +1320,7 @@ export class GameEngine extends EventEmitter {
     const text = (actionText || '').trim().slice(0, 400);
     if (!text) throw new Error('Bitte gib eine Aktion ein.');
 
+    if (this.world && p.pendingAction && p.pendingAction!==text) this.worldRevision=crypto.randomUUID();
     p.paused = false;
     p.pendingAction = text;
     p.pendingActionAt = Date.now();
@@ -1394,8 +1434,84 @@ export class GameEngine extends EventEmitter {
     return this.campaign;
   }
 
-  narrate({ title, description, prologue, recap, mood, speak = true, clearActions = true, status, suggestedOptions, imageUrl, illustrate, notes, skipWaiting = false }) {
-    if (!skipWaiting) this._assertTurnComplete();
+  // One revision per accepted scene or generation step. CloudGame retries this check
+  // on the winning snapshot. Locally persist a draft before broadcasting either part.
+  _worldCommit(input, operation) {
+    const { request_id: key, world_revision: expected } = input;
+    if (key !== undefined && (typeof key !== 'string' || !/^[a-zA-Z0-9._:-]{1,120}$/.test(key)))
+      throw new Error('Ungültige Vorgangs-ID.');
+    const fingerprint = key && crypto.createHash('sha256').update(JSON.stringify(input,(_name,value)=>
+      value && typeof value === 'object' && !Array.isArray(value)
+        ? Object.fromEntries(Object.keys(value).sort().map(k=>[k,value[k]])) : value
+    )).digest('hex');
+    const previous = key && this.worldRequests.find(r => r.key === key);
+    if (previous) {
+      if (previous.operation !== operation || previous.fingerprint !== fingerprint)
+        throw new Error('Vorgangs-ID bereits für einen anderen Inhalt vergeben.');
+      if (operation === 'prepare') return {...worldContext(this), worldRevision:this.worldRevision};
+      return previous.result;
+    }
+    if ((expected !== undefined || this.world) && expected !== this.worldRevision)
+      throw Object.assign(new Error('Weltstand geändert. Bitte get_game_state neu laden und world_revision übernehmen.'), {code:'STALE_WORLD'});
+    const draft = Object.create(this);
+    if (operation === 'prepare' && input.stage === 'leadership') {
+      if (!this.world) throw new Error('Keine Welt vorhanden.');
+      const id = input.data?.player_id;
+      if (id !== null && !this.players.has(id)) throw new Error('Unbekannter Held.');
+      draft.worldHost = id ? {playerId:id,name:this.players.get(id).name} : {playerId:null,name:'Externe Spielleitung'};
+    } else if (operation === 'prepare') {
+      prepareWorld(draft, input);
+    } else {
+      if (this.world && this.questions.some(q=>q.answer===null))
+        throw Object.assign(new Error('Bitte zuerst die private Rückfrage beantworten.'),{code:'WAITING'});
+      if (!input.skipWaiting) this._assertTurnComplete();
+      if (this.world?.stage === 'world') throw new Error('Bitte zuerst die Karte fertigstellen.');
+      if (this.world && (!input.title?.trim() || !input.description?.trim())) throw new Error('Titel und Erzählung fehlen.');
+      applyWorld(draft, input);
+      Object.assign(draft, structuredClone({scene:this.scene, campaign:this.campaign, players:this.players,
+        book:this.book, activityLog:this.activityLog}), {narrationHistory:this.narrationHistory.slice()});
+    }
+    draft.worldRevision = crypto.randomUUID();
+    const result = operation === 'prepare'
+      ? {...worldContext(draft),worldRevision:draft.worldRevision}
+      : draft._narrate(input);
+    if (draft.world && !this.world) {
+      const host = this.getGmHostInfo();
+      draft.worldHost = host ? {playerId:host.playerId,name:host.name} : {playerId:null,name:'Externe Spielleitung'};
+    }
+    if (key) {
+      const receipt = {key,operation,fingerprint};
+      if (operation === 'scene') {
+        const {id,round,title,artId,illustrate} = result;
+        receipt.result = {id,round,title,artId,illustrate};
+      }
+      draft.worldRequests = [...this.worldRequests.slice(-63),receipt];
+    }
+    if (this.enablePersistence) this._writePayloadAtomic(this._getSlotPath(this.activeSlot), draft._buildSavePayload());
+    Object.assign(this, draft);
+    if (operation === 'prepare' && input.stage === 'leadership') {
+      if (this.data) delete this.data.gmHost;
+      else this.gmHost = null;
+    }
+    this.emitState();
+    if (operation === 'scene') this.emit('narration', this.narrationHistory.at(-1));
+    return result;
+  }
+
+  prepareWorld(input) { return this._worldCommit(input, 'prepare'); }
+
+  narrate(input) {
+    if (this.world || input.map_actions !== undefined || input.elapsed_minutes != null || input.request_id || input.world_revision)
+      return this._worldCommit(input, 'scene');
+    if (!input.skipWaiting) this._assertTurnComplete();
+    const result = this._narrate(input);
+    this.emit('narration', this.narrationHistory.at(-1));
+    this.emitState();
+    this.scheduleSave();
+    return result;
+  }
+
+  _narrate({ title, description, prologue, recap, mood, speak = true, clearActions = true, status, suggestedOptions, imageUrl, illustrate, notes }) {
     const prevMood = this.scene.mood;
     this.scene.prologue = typeof prologue === 'string' ? prologue.trim() : '';
     if (title) this.scene.title = title;
@@ -1454,9 +1570,7 @@ export class GameEngine extends EventEmitter {
     const skippedNotes = saveNotes(this, notes);
 
     this.logEvent('narration', `Spielleiter: „${this.scene.title}“`);
-    this.emit('narration', entry);
-    this.emitState();
-    this.scheduleSave();
+
     return skippedNotes.length ? { ...entry, skippedNotes } : entry;
   }
 
@@ -2115,12 +2229,14 @@ export class GameEngine extends EventEmitter {
   }
 
   getGmHostInfo() {
-    const host = this.data?.gmHost || this.gmHost || null;
+    const host = this.data?.gmHost || this.gmHost || this.worldHost || null;
     if (!host) return null;
     return {
       playerId: host.playerId,
       name: host.name,
       provider: host.provider || null,
+      reserved: Boolean(this.worldHost),
+      external: host.playerId === null,
       online: Boolean(this.players.get(host.playerId)?.connected)
     };
   }
@@ -2136,7 +2252,6 @@ export class GameEngine extends EventEmitter {
       classId: p.classId,
       className: p.className,
       icon: p.icon,
-      backstory: p.backstory,
       level: p.level,
       xp: p.xp,
       xpToNextLevel: p.xpToNextLevel,
@@ -2165,6 +2280,8 @@ export class GameEngine extends EventEmitter {
 
 
     return {
+      world: worldView(this),
+      worldRevision:this.worldRevision,
       campaign: this.campaign,
       scene: this.scene,
       shop: this.shop,
@@ -2192,6 +2309,10 @@ export class GameEngine extends EventEmitter {
     const options = questions.filter(q => q.forScene === sceneId && q.suggestedOptions)
       .sort((a,b) => b.answeredAt-a.answeredAt)[0]?.suggestedOptions;
     return {
+      world: worldView(this, playerId),
+      ...(this.world && this.getGmHostInfo()?.playerId === playerId ? {
+        worldConfig:{id:this.world.id,settings:this.world.settings,stage:this.world.stage}
+      } : {}),
       player: {
         ...p,
         raceBonuses: appliedRaceBonuses(p),
@@ -2226,6 +2347,7 @@ export class GameEngine extends EventEmitter {
         maxHp: o.maxHp,
         pendingLevelUp: o.pendingLevelUp,
         conditions: o.conditions,
+        pendingActionAt:o.pendingActionAt,
         hasPendingRoll: Boolean(o.pendingRoll),
         pendingRollId: o.pendingRoll?.id,
         awaited: isAwaited(o),
@@ -2301,7 +2423,7 @@ export class GameEngine extends EventEmitter {
 
   // Compact state for the AI. Older details are found with lookUp.
   getTurnStateForGM({ art = false } = {}) {
-    return turnState(this, { isAwaited, art });
+    return {...turnState(this, { isAwaited, art }), world:worldContext(this), worldRevision:this.worldRevision};
   }
 
   lookUp(query) {
@@ -2310,6 +2432,7 @@ export class GameEngine extends EventEmitter {
 
   getFullStateForGM() {
     return {
+      world: worldContext(this), worldRevision:this.worldRevision,
       mentioned: relevantEntries(this, { actionsOnly: true, limit: 4 }),
       recap:this.narrationHistory.at(-1)?.recap,
       campaign: this.campaign,

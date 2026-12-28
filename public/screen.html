@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="/chat.css" />
   <link rel="stylesheet" href="/bestiary.css" />
   <link rel="stylesheet" href="/dice.css" />
+  <link rel="stylesheet" href="/world.css" />
 </head>
 <body data-mood="tavern" data-status="lobby">
   <!-- Atmospheric Mood Layers -->
@@ -94,6 +95,7 @@
 
     <!-- Right Utility Actions -->
     <div class="header-actions">
+      <button type="button" class="btn btn-gold-outline" id="atlas-open" hidden>Karte &amp; Journal</button>
       <button id="changelog-modal-btn" class="btn btn-subtle btn-changelog" type="button" title="Was ist neu? (Changelog anzeigen)">
         <span>✨</span><span id="changelog-btn-label">Neu</span>
         <span id="changelog-dot" class="changelog-dot hidden" aria-label="Neues Update verfügbar"></span>
@@ -742,6 +744,8 @@
   <script src="/sceneArt.js"></script>
   <script src="/bestiary.js"></script>
   <script src="/chat.js"></script>
+  <script src="/worldMap.js"></script>
+  <script src="/world.js"></script>
   <script src="/screen.js"></script>
 </body>
 </html>

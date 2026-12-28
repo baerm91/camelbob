@@ -25,7 +25,7 @@ async function fromChatGPT(file) {
   return Buffer.concat(chunks);
 }
 
-export async function publishArt(engine, artId, source) {
+export async function publishArt(engine, artId, source, authorized = () => true) {
   if (engine.change) await engine.refresh();
   const target = engine.artTarget(artId);
   if (target.imageUrl) return {ok:true,artId,imageUrl:target.imageUrl};
@@ -41,7 +41,10 @@ export async function publishArt(engine, artId, source) {
     await mkdir(directory(),{recursive:true});
     await writeFile(path.join(directory(),name),bytes);
   }
-  const commit = game => game.attachArt(artId,'/api/art/'+name);
+  const commit = game => {
+    if (!authorized(game)) throw new Error('Spielleitung hat gewechselt.');
+    return game.attachArt(artId,'/api/art/'+name);
+  };
   return engine.change ? engine.change(commit) : commit(engine);
 }
 

@@ -33,13 +33,19 @@
     box.append(node('h2', '', a.title));
     if (a.unavailable) return box;
     if (a.scene) box.append(node('p', '', 'Zuletzt: ' + a.scene));
+    if (a.world) {
+      const text = a.world.ready ? `Tag ${a.world.day} · ${a.world.enabled ? 'Karte und Journal' : 'Journal'}` : 'Welt in Vorbereitung';
+      const atlas = node(a.world.ready ? 'a' : 'p', 'atlas-link', text);
+      if (a.world.ready) atlas.href = link(mine ? '/play' : '/screen', a.id) + '#journal';
+      box.append(atlas);
+    }
     if (a.heroes.length) {
       const list = node('ul', 'heroes');
       for (const h of a.heroes) list.append(node('li', h.connected ? 'online' : '', `${h.icon} ${h.name} · Stufe ${h.level}`));
       box.append(list);
     } else box.append(node('p', '', 'Noch keine Helden.'));
     box.append(node('p', '', a.gm
-      ? `🧙 Spielleitung: ${a.gm.name}${a.gm.online ? '' : ' (offline)'}`
+      ? `🧙 Spielleitung: ${a.gm.name}${a.gm.online || a.gm.external ? '' : ' (offline)'}`
       : '🧙 Niemand leitet gerade am Handy. Nach dem Beitreten kann das jeder übernehmen.'));
     const actions = node('div', 'adventure-actions');
     const enter = node('a', 'btn-primary', mine ? `Weiterspielen als ${mine.name}` : 'Mitspielen');

@@ -1,10 +1,11 @@
 {
   "name": "dnd-lite-mcp",
-  "version": "1.0.0",
+  "version": "4.0.0",
   "description": "D&D Lite Couch-RPG mit KI-Spielleiter via MCP, gemeinsamem Bildschirm, Sprachausgabe und Handy-Controllern",
   "type": "module",
   "main": "src/server.js",
   "scripts": {
+    "test": "node --test",
     "start": "node src/server.js",
     "mcp-stdio": "node src/mcp-stdio.js"
   },
@@ -14,6 +15,7 @@
     "@vercel/functions": "^4.0.8",
     "express": "^4.21.2",
     "jose": "^6.3.1",
+    "polygon-clipping": "^0.15.7",
     "qrcode": "^1.5.4",
     "socket.io": "^4.8.1",
     "socket.io-client": "^4.8.4",

@@ -1108,8 +1108,11 @@
   }
 
   // ---------- Rendering: Public State ----------
+  const atlas = window.createAtlas();
   function renderState(state) {
     if (!state) return;
+    if (state.reuseWorld) state.world = currentState?.world;
+    atlas.update(state.world);
     currentState = state;
 
     renderCampaign(state);
@@ -1740,6 +1743,7 @@
       try {
         const imageUrl = el.gmNarImage.value.trim();
         await postGmApi('/api/gm/narrate', {
+          world_revision:currentState?.worldRevision,
           title: el.gmNarTitle.value.trim(),
           description: el.gmNarDesc.value.trim(),
           mood: el.gmNarMood.value,
@@ -1982,8 +1986,9 @@
       return;
     }
 
-    const socket = window.io(window.adventure.namespace,{transports:['websocket']});
+    const socket = window.io(window.adventure.namespace,{transports:['websocket'],auth:{worldCache:true}});
 
+    atlas.connect(socket);
     socket.on('connect', () => {
       el.connectionDot.className = 'connection-dot connected';
       el.connectionDot.title = 'Verbunden';

@@ -97,7 +97,7 @@ function extractGmSecret(req) {
 }
 
 function hasValidGmAuth(req) {
-  if (!GM_SECRET) return true;
+  if (!GM_SECRET) return isLocalhostRequest(req);
   const provided = extractGmSecret(req);
   if (!provided) return false;
   return timingSafeMatch(provided, GM_SECRET);
@@ -460,7 +460,7 @@ if (cloud) {
 }
 
 app.get('/api/state', (req, res) => {
-  res.json(req.engine.getPublicState());
+  res.json(req.query.campaign === '1' ? {campaign:req.engine.campaign} : req.engine.getPublicState());
 });
 
 // Protect GM & Savegame management routes when GM_SECRET is configured
@@ -490,7 +490,7 @@ app.get('/api/gm/questions', ({engine},res) => {
 });
 
 app.get('/api/gm/state', (req, res) => {
-  res.json(req.query.compact === '1' ? req.engine.getTurnStateForGM() : req.engine.getFullStateForGM());
+  res.set('Cache-Control','private, no-store').json(req.query.compact === '1' ? req.engine.getTurnStateForGM() : req.engine.getFullStateForGM());
 });
 
 app.get('/api/gm/look-up', async (req, res) => {
@@ -510,6 +510,8 @@ function gmRoute(handler) {
     }
   };
 }
+
+app.post('/api/gm/world', gmRoute((body, game) => game.prepareWorld(body)));
 
 app.post(
   '/api/gm/narrate',

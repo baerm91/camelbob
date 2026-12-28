@@ -1,5 +1,19 @@
+import { atlasSnapshot, viewport } from './world/viewport.js';
+import { createHash, randomBytes } from 'node:crypto';
 import { installPush } from './push.js';
 import { installPlayerGm, releasePlayerHost } from './playerGm.js';
+
+const digest = value => createHash('sha256').update(String(value || '')).digest('hex');
+
+// Ordered sockets receive a full projection on connect or when geography,
+// knowledge or hero symbols change. Chat and inventory traffic can reuse it.
+function emitSnapshot(socket, event, state, stamp, revision) {
+  if (state.world && socket.handshake.auth?.worldCache && socket.data[event] === stamp) {
+    const {world,...rest} = state;
+    socket.emit(event,{...rest,reuseWorld:true});
+  } else socket.emit(event,socket.handshake.auth?.worldCache ? atlasSnapshot(state,revision) : state);
+  socket.data[event] = stamp;
+}
 
 // Connects one adventure to its own Socket.IO namespace, so events never reach another adventure.
 export function serveRoom({ io, engine, cloud, guards, privateRoom, isPinValid, heroKey, timingSafeMatch }) {
@@ -16,7 +30,16 @@ export function serveRoom({ io, engine, cloud, guards, privateRoom, isPinValid, 
       // A new cloud instance starts empty. Load the room before showing it.
       if (cloud) await engine.refresh().catch(err => console.error('Screen sync',err.name));
       socket.join('screen');
-      socket.emit('state:public', engine.getPublicState());
+      delete socket.data['state:public'];
+      emitSnapshot(socket,'state:public',engine.getPublicState(),null,engine.worldRevision);
+    });
+
+    socket.on('world:viewport',(request,ack)=>{
+      if (typeof ack !== 'function') return;
+      const id = request?.personal ? socket.data.playerId : null;
+      if (request?.personal ? !engine.players.has(id) : !socket.rooms.has('screen'))
+        return ack({error:'Bitte erneut verbinden.'});
+      ack(viewport(engine,id,request));
     });
 
     const stop = cloud ? engine.watch() : null;
@@ -29,8 +52,22 @@ export function serveRoom({ io, engine, cloud, guards, privateRoom, isPinValid, 
               !timingSafeMatch(payload.heroKey || '', heroKey(payload.playerId))) {
             return {ok:false,code:'PERSONAL_LINK',error:'Bitte öffne deinen persönlichen Heldenlink.'};
           }
+          // IDs are public. Bind new heroes (and older heroes on first resume)
+          // to a private device token, separate from the public player object.
+          const id = payload?.playerId;
+          if (joining && id && !game.players.has(id)) return {ok:false,error:'Held wurde in dieser Sitzung nicht gefunden.'};
+          if (joining && id && Object.hasOwn(game.resumeHashes,id) &&
+              !timingSafeMatch(digest(payload.heroKey),game.resumeHashes[id])) {
+            return {ok:false,code:'PERSONAL_LINK',error:'Bitte öffne diesen Helden auf seinem bisherigen Gerät.'};
+          }
           let reply;
           handler(game, payload, result => { reply = result; });
+          if (joining && reply?.ok && !game.data?.personalHeroes?.[reply.player.id] &&
+              !Object.hasOwn(game.resumeHashes, reply.player.id)) {
+            reply.heroKey = privateRoom && heroKey ? heroKey(reply.player.id) : randomBytes(32).toString('base64url');
+            game.resumeHashes[reply.player.id] = digest(reply.heroKey);
+            game.scheduleSave();
+          }
           if (cloud && reply?.ok) {
             if (joining) game.data.owners[reply.player.id] = socket.id;
             if (leaving) delete game.data.owners[socket.data.playerId];
@@ -42,7 +79,14 @@ export function serveRoom({ io, engine, cloud, guards, privateRoom, isPinValid, 
           if (reply?.ok && (joining || leaving)) {
             if (socket.data.playerId) socket.leave(`player:${socket.data.playerId}`);
             socket.data.playerId = joining ? reply.player.id : null;
+            delete socket.data['state:player'];
             if (joining) socket.join(`player:${reply.player.id}`);
+          }
+          if (joining && reply?.state && socket.handshake.auth?.worldCache) {
+            reply.state = atlasSnapshot(reply.state,engine.worldRevision);
+          } else if (reply?.state?.world && socket.handshake.auth?.worldCache) {
+            delete reply.state.world;
+            reply.state.reuseWorld = true;
           }
           if (typeof ack === 'function') ack(reply);
         } catch (err) {
@@ -308,10 +352,15 @@ export function serveRoom({ io, engine, cloud, guards, privateRoom, isPinValid, 
 
   // Broadcast engine events to clients
   engine.on('state_changed', (publicState) => {
-    io.to('screen').emit('state:public', publicState);
-    for (const player of engine.players.values()) {
-      const room = `player:${player.id}`;
-      if (io.adapter.rooms.has(room)) io.to(room).emit('state:player', engine.getPlayerState(player.id));
+    const stamp = publicState.world && JSON.stringify([engine.activeSlot,engine.worldRevision,
+      publicState.players.map(({id,name,icon})=>[id,name,icon])]);
+    const privateViews = new Map();
+    for (const socket of io.sockets.values()) {
+      if (socket.rooms.has('screen')) emitSnapshot(socket,'state:public',publicState,stamp,engine.worldRevision);
+      const id = socket.data.playerId;
+      if (!id || !engine.players.has(id)) continue;
+      if (!privateViews.has(id)) privateViews.set(id,engine.getPlayerState(id));
+      emitSnapshot(socket,'state:player',privateViews.get(id),stamp,engine.worldRevision);
     }
   });
 
