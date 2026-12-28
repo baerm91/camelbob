@@ -1,6 +1,6 @@
 # Camelbob 4 – Living World
 
-Stand: 28. Dezember 2026. Alle elf Phasen des Auftrags sind umgesetzt. Seit 28.12.2026 online auf camelbob.vercel.app. Das laufende Abenteuer „main“ hat eine Welt samt Karte, der Stand davor liegt im Spielstand `vor-4-0`.
+Stand: 28. Dezember 2026. Alle elf Phasen des Auftrags sind umgesetzt. Seit 28.12.2026 online auf camelbob.vercel.app. Das laufende Abenteuer „main“ hat noch keine Welt, die Karte entsteht dort mit dem Modell der Spielleitung. Der Stand vor 4.0 liegt im Spielstand `vor-4-0`.
 
 ## Phasen
 
