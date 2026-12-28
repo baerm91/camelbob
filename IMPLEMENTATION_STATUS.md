@@ -1,6 +1,6 @@
 # Camelbob 4 – Living World
 
-Stand: 28. Dezember 2026. Alle elf Phasen des Auftrags sind umgesetzt. Seit 28.12.2026 online auf camelbob.vercel.app. Das laufende Abenteuer „main“ hat noch keine Welt, die Karte entsteht dort mit dem Modell der Spielleitung. Der Stand vor 4.0 liegt im Spielstand `vor-4-0`.
+Stand: 28. Dezember 2026. Alle elf Phasen des Auftrags sind umgesetzt. Seit 28.12.2026 online auf camelbob.vercel.app. Das laufende Abenteuer „main“ hat seit 28.12.2026 eine Welt mit Karte, erzeugt mit dem Modell der Spielleitung. Der Stand vor 4.0 liegt im Spielstand `vor-4-0`.
 
 ## Phasen
 
@@ -42,7 +42,7 @@ Stand: 28. Dezember 2026. Alle elf Phasen des Auftrags sind umgesetzt. Seit 28.1
 
 ## Offen und bekannt
 
-- Noch kein Zug mit echten KI-Anbietern geprüft. Auf Vercel geprüft sind Laden, Speichern, Weltanlage und öffentliche Sicht, nicht die Darstellung im Browser.
+- Welt und Karte sind einmal mit echter KI (Spielleitung über Gemini) erzeugt, ein Erzählzug mit Karte noch nicht geprüft. Auf Vercel geprüft sind Laden, Speichern, Weltanlage und öffentliche Sicht, nicht die Darstellung im Browser.
 - `visited` in der Kartenphase trägt bei laufenden Abenteuern den bisherigen Weg ein, ohne Runde oder Spielzeit zu verbrauchen.
 - Der Browser der Spielleitung verarbeitet geheime Weltinformationen. Wer mitspielt und leitet, könnte sie technisch einsehen.
 - Eigene Rollenschlüssel gelten bis zum Neuladen des Tabs. Die Verbrauchsanzeige zählt je Gerät und ohne MCP.
