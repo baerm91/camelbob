@@ -78,12 +78,14 @@ export function spatialIndex(features) {
 function sight(w,hero,player,nearby) {
   const [x,y] = hero.point;
   const hour = (w.minutes/60)%24;
-  const night = hour<6 || hour>=20 || hero.plane!=='world';
+  // Inhabited rooms are lit and dry. Caves and dungeons stay dark at any hour.
+  const outside = hero.plane==='world';
+  const night = outside ? hour<6 || hour>=20 : nearby.some(f=>/cave|dungeon|crypt|tomb|mine|tunnel/.test(f.kind));
   const dim = hero.light ? .9 : /Dunkelsicht/i.test(player.raceTrait || '') ? .72 : .38;
   const forest = nearby.some(f => f.kind==='forest' && f.shape==='polygon' && inside(hero.point,f.points));
   const skill = (player.modifiers?.WEI || 0) + (player.proficientSkills?.includes('Wahrnehmung') ? player.proficiencyBonus : 0);
-  const r = (hero.plane==='world' ? 80 : 16) * Math.max(.25,1+skill*.04+(hero.bonus||0)/100)
-    * (night ? dim : 1) * (forest ? .6 : 1) * ({fog:.33,storm:.45,rain:.72,snow:.6}[w.weather]||1);
+  const r = (outside ? 80 : 16) * Math.max(.25,1+skill*.04+(hero.bonus||0)/100)
+    * (night ? dim : 1) * (forest ? .6 : 1) * (outside && {fog:.33,storm:.45,rain:.72,snow:.6}[w.weather] || 1);
   const height = nearby.find(f=>f.id===hero.location)?.height || 0;
   const walls = [];
   for (const f of nearby) {

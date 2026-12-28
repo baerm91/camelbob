@@ -54,6 +54,7 @@ export function serveRoom({ io, engine, cloud, guards, privateRoom, isPinValid, 
           }
           // IDs are public. Bind new heroes (and older heroes on first resume)
           // to a private device token, separate from the public player object.
+          // Pages loaded before 4.0 cannot store the token, so never bind for them.
           const id = payload?.playerId;
           if (joining && id && !game.players.has(id)) return {ok:false,error:'Held wurde in dieser Sitzung nicht gefunden.'};
           if (joining && id && Object.hasOwn(game.resumeHashes,id) &&
@@ -62,7 +63,7 @@ export function serveRoom({ io, engine, cloud, guards, privateRoom, isPinValid, 
           }
           let reply;
           handler(game, payload, result => { reply = result; });
-          if (joining && reply?.ok && !game.data?.personalHeroes?.[reply.player.id] &&
+          if (joining && reply?.ok && socket.handshake.auth?.worldCache && !game.data?.personalHeroes?.[reply.player.id] &&
               !Object.hasOwn(game.resumeHashes, reply.player.id)) {
             reply.heroKey = privateRoom && heroKey ? heroKey(reply.player.id) : randomBytes(32).toString('base64url');
             game.resumeHashes[reply.player.id] = digest(reply.heroKey);

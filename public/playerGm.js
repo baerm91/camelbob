@@ -9,28 +9,28 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
       format: 'openai',
       url: 'https://api.openai.com/v1/chat/completions',
       modelsUrl: 'https://api.openai.com/v1/models',
-      defaultModel: 'gpt-4.1-mini',
+      defaultModel: 'gpt-6-luna',
     },
     gemini: {
       label: 'Google Gemini',
       format: 'openai',
       url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
       modelsUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/models',
-      defaultModel: 'gemini-2.5-flash',
+      defaultModel: 'gemini-3.8-flash',
     },
     anthropic: {
       label: 'Anthropic (Claude)',
       format: 'anthropic',
       url: 'https://api.anthropic.com/v1/messages',
       modelsUrl: 'https://api.anthropic.com/v1/models',
-      defaultModel: 'claude-sonnet-4-5',
+      defaultModel: 'claude-sonnet-5-6',
     },
     openrouter: {
       label: 'OpenRouter',
       format: 'openai',
       url: 'https://openrouter.ai/api/v1/chat/completions',
       modelsUrl: 'https://openrouter.ai/api/v1/models',
-      defaultModel: 'openai/gpt-4.1-mini',
+      defaultModel: 'openai/gpt-6-luna',
     },
     custom: {
       label: 'Eigener Anbieter (OpenAI-kompatibel)',
@@ -41,6 +41,10 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
       keyOptional: true
     }
   };
+
+  // Former presets that their providers have switched off. Any other saved choice stays.
+  const RETIRED = { 'claude-sonnet-4-5': 'anthropic', 'gemini-2.5-flash': 'gemini' };
+  const currentModel = (provider, model) => RETIRED[model] === provider ? PROVIDERS[provider].defaultModel : model;
 
   const KEYS = {
     config: 'camelbob.gm.config',
@@ -231,7 +235,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
       if (apiKeyEl.value !== startedValue || (startedValue.trim() && startedValue !== startedConfigKey)) return;
       if (PROVIDERS[data.provider]) providerEl.value = data.provider;
       baseUrlEl.value = data.baseUrl || '';
-      modelEl.value = data.model || PROVIDERS[providerEl.value].defaultModel || '';
+      modelEl.value = currentModel(providerEl.value, data.model) || PROVIDERS[providerEl.value].defaultModel || '';
       autoRunEl.checked = data.autoRun !== false;
       rememberKeyEl.checked = true;
       apiKeyEl.value = data.apiKey || '';
@@ -362,7 +366,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
     const cfg = loadConfig();
     providerEl.value = PROVIDERS[cfg.provider] ? cfg.provider : 'openai';
     baseUrlEl.value = cfg.baseUrl || '';
-    modelEl.value = cfg.model || PROVIDERS[providerEl.value].defaultModel || '';
+    modelEl.value = currentModel(providerEl.value, cfg.model) || PROVIDERS[providerEl.value].defaultModel || '';
     rememberKeyEl.checked = cfg.rememberKey !== false;
     autoRunEl.checked = cfg.autoRun !== false;
     apiKeyEl.value = getStoredKey();
@@ -722,17 +726,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
       headers['HTTP-Referer'] = location.origin;
       headers['X-Title'] = 'Camelbob';
     }
-    const res = await fetch(url, {
-      method: 'POST', redirect:'error',
-      headers,
-      signal,
-      body: JSON.stringify({
-        model,
-        messages,
-        tools,
-        tool_choice: 'auto'
-      })
-    });
+    const res = await window.CamelbobRoles.post(url, headers, { model, messages, tools, tool_choice: 'auto' }, signal);
     if (!res.ok) throw new Error(formatHttpError(res.status));
     return res.json();
   }
@@ -749,7 +743,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
       signal,
       body: JSON.stringify({
         model,
-        max_tokens: 4096,
+        max_tokens: 16000,
         // Rules and tools never change, so keep them cached between turns.
         system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral', ttl: '1h' } }],
         messages,

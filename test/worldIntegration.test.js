@@ -126,11 +126,17 @@ test('Echte Socket-Verbindungen trennen Helden, Bildschirm und Leitung auch nach
   await new Promise(resolve=>http.listen(0,'127.0.0.1',resolve));
   const clients=[];
   t.after(()=>{for(const socket of clients) socket.close();sockets.close();});
-  const connect=()=>{
-    const s=io('http://127.0.0.1:'+http.address().port,{transports:['websocket'],forceNew:true});
+  const connect=(worldCache=true)=>{
+    const s=io('http://127.0.0.1:'+http.address().port,{transports:['websocket'],forceNew:true,auth:{worldCache}});
     clients.push(s);return s;
   };
   const host=connect(),peer=connect();
+  // A page from before the update drops unknown fields, so it must not get locked out.
+  const outdated=connect(false);
+  const guest=await outdated.emitWithAck('player:join',{name:'Alt',classId:'barbar'});
+  assert.equal(guest.heroKey,undefined);
+  assert.equal((await connect(false).emitWithAck('player:reconnect',{playerId:guest.player.id})).ok,true);
+  engine.removePlayer(guest.player.id);
   const join=await host.emitWithAck('player:join',{name:'Anna',classId:'barbar'});
   const playerId=join.player.id;
   assert.ok(join.heroKey);

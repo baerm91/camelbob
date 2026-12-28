@@ -148,6 +148,14 @@ window.createChart = function createChart(canvas, choose, load) {
     c.fillText(name,x,y,200);
   }
 
+  function anchor({points,shape}) {
+    const spots=points.map(screen);
+    if (shape==='polygon') return [0,1].map(i=>(Math.min(...spots.map(p=>p[i]))+Math.max(...spots.map(p=>p[i])))/2);
+    if (shape!=='line') return spots[0];
+    const mid=spots.length>>1;
+    return [0,1].map(i=>(spots[mid-1][i]+spots[mid][i])/2);
+  }
+
   // Larger maps keep just the place index on the phone. Fetch a margin
   // around the camera, with at most one outstanding read per canvas.
   let loaded, pending=false;
@@ -291,10 +299,17 @@ window.createChart = function createChart(canvas, choose, load) {
       label(h.name,x,y-28,true);
       hits.push({x,y,f:h});
     }
-    for (const f of [...pins.filter(onPlane),...features]) {
+    // Rivers and woods arrive as several explored pieces. Name each place once,
+    // preferably on the part currently in sight.
+    const named=new Set();
+    const rank=f=>(f.shape==='point' ? 0 : 2)+(f.visible ? 0 : 1);
+    for (const f of [...pins.filter(onPlane),...features].sort((a,b)=>rank(a)-rank(b))) {
       if (f.shape!=='point' && f.level!=='macro' && selected!==f && !targets.has(f.id)) continue;
-      const [x,y]=screen(f.points[0]);
-      if (x>=0 && x<=width && y>=0 && y<=height) label(f.name,x,y+24,!f.visible);
+      if (f.id && named.has(f.id)) continue;
+      const [x,y]=anchor(f);
+      if (x<0 || x>width || y<0 || y>height) continue;
+      named.add(f.id);
+      label(f.name,x,f.shape==='point' ? y+24 : y,!f.visible);
     }
   }
 

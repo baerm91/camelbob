@@ -256,3 +256,16 @@ test('Keine isolierten Innenräume, kein Vorgriff auf den Prolog über set_campa
   play(g);
   assert.ok(worldView(g,'lia'));
 });
+
+test('Bewohnte Räume sind hell und trocken, Höhlen bleiben dunkel',()=>{
+  const radius = (kind,weather) => {
+    const g = setup({ready:false});
+    prepare(g,'map',{start:'hafen',features:[...features,point('ecke',90,90,{plane:'haus',level:'micro',kind})]});
+    play(g,[{type:'enter_location',destination_id:'stube'},{type:'weather',weather}]);
+    const h = g.world.heroes[0];
+    const field = h.explored[h.current_visibility[0]];
+    return Math.max(...(field.points || [[field.radius,0]]).map(([x,y])=>Math.hypot(x,y)));
+  };
+  assert.equal(radius('object','storm'),radius('object','clear'));
+  assert.ok(radius('cave','clear') < radius('object','clear')*.5);
+});

@@ -95,3 +95,52 @@ test('Map disabled generates world only. Existing campaigns opt in explicitly.',
   await flow.prepare();
   assert.deepEqual(committed,['world']);
 });
+
+const {generate,post} = globalThis.CamelbobRoles;
+const submit = (output,extra={})=>Response.json({choices:[{...extra,message:{tool_calls:[{function:{name:'submit',arguments:JSON.stringify(output)}}]}}]});
+const run = commit=>generate({stage:'summary',guides:{schemas:WORLD_SCHEMAS},context:{round:16},
+  config:configFor('summary',main,{},urlFor),signal:new AbortController().signal,usage(){},commit});
+
+test('Ohne erzwungenes Werkzeug bleiben zwei Versuche, abgeschnittene Antworten werden nie gespeichert',async t=>{
+  const bodies = [];
+  const replies = [
+    ()=>Response.json({error:{message:'tool_choice not supported'}},{status:400}),
+    ()=>submit({round:16,summary:'Halb'},{finish_reason:'length'}),
+    ()=>submit(fixture.summary)
+  ];
+  t.mock.method(globalThis,'fetch',async(_url,{body})=>{bodies.push(JSON.parse(body));return replies.shift()();});
+  const saved = [];
+  await run(async data=>{saved.push(data);return {ok:true,result:data};});
+  assert.deepEqual(saved,[fixture.summary]);
+  assert.deepEqual(bodies.map(b=>Boolean(b.tool_choice)),[true,false,false]);
+  assert.match(bodies[2].messages[1].content,/zu lang/);
+});
+
+test('Dauerhafte Ablehnung endet nach begrenzten Versuchen',async t=>{
+  let calls = 0;
+  t.mock.method(globalThis,'fetch',async()=>{calls++;return Response.json({},{status:400});});
+  await assert.rejects(run(async()=>({ok:true})),/HTTP 400/);
+  assert.equal(calls,2);
+});
+
+test('Modelle mit Werkzeugen nur ohne Denkphase werden einmalig umgestellt',async t=>{
+  const efforts = [];
+  t.mock.method(globalThis,'fetch',async(_url,{body})=>{
+    const {reasoning_effort} = JSON.parse(body);
+    efforts.push(reasoning_effort);
+    return reasoning_effort === 'none' ? Response.json({ok:true}) :
+      Response.json({error:{message:"Function tools with reasoning_effort are not supported."}},{status:400});
+  });
+  const body = {model:'luna-test',messages:[],tools:[{}]};
+  assert.equal((await post('https://mock.invalid/c',{},body)).status,200);
+  assert.equal((await post('https://mock.invalid/c',{},body)).status,200);
+  assert.deepEqual(efforts,[undefined,'none','none']);
+});
+
+test('Bildmodelle von Gemini erscheinen nur beim Illustrator',async t=>{
+  t.mock.method(globalThis,'fetch',async()=>Response.json({data:['models/gemini-3.8-flash','models/gemini-3.1-flash-image',
+    'models/gemini-nano-banana-3','models/gemini-4-live','models/gemini-embedding-2'].map(id=>({id}))}));
+  const gemini = {providerId:'gemini',apiKey:'k'};
+  assert.deepEqual(await models(gemini,'https://mock.invalid'),['gemini-3.8-flash']);
+  assert.deepEqual(await models(gemini,'https://mock.invalid',true),['gemini-3.1-flash-image','gemini-nano-banana-3']);
+});

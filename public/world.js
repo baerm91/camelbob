@@ -243,7 +243,10 @@ window.createAtlas = function createAtlas({journal,showJournal,propose,socket}={
     const list=view.heroes.filter(h=>h.plane===plane);
     const sites=view.features.filter(f=>f.plane===plane);
     choose();
-    focusPoints(value==='macro'?sites:list.length?list:sites.slice(0,1),value==='macro',plane);
+    const left=view.trails.findLast(t=>t.plane===plane && t.id===player && t.points.length);
+    const places=sites.filter(f=>f.shape==='point');
+    const known=left?[{plane,points:[left.points.at(-1)]}]:places.length?places:sites.slice(0,1);
+    focusPoints(value==='macro'?sites:list.length?list:known,value==='macro',plane);
   };
   el('plus').onclick=()=>chart.zoom(1.4);
   el('minus').onclick=()=>chart.zoom(1/1.4);
