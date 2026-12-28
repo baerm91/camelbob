@@ -165,6 +165,7 @@
     chronicleExpanded: false,
     backstoryDirty: false,
     unreadWhispers: 0,
+    unreadChat: 0,
     seenWhisperIds: new Set(),
     shopModal: {
       open: false,
@@ -260,9 +261,13 @@
     hdrIcon: $('hdr-icon'),
     hdrName: $('hdr-name'),
     hdrLevel: $('hdr-level'),
-    hdrClass: $('hdr-class'),
     hdrHp: $('hdr-hp'),
-    hdrAc: $('hdr-ac'),
+    hdrHpFill: $('hdr-hp-fill'),
+    hdrXp: $('hdr-xp'),
+    hdrXpFill: $('hdr-xp-fill'),
+    heroOpen: $('hero-open'),
+    menuBtn: $('menu-btn'),
+    mainMenu: $('main-menu'),
     hdrWhatsNewBtn: $('hdr-whats-new-btn'),
     pauseBtn: $('pause-btn'),
     pauseBtnIcon: $('pause-btn-icon'),
@@ -960,7 +965,10 @@
     if (!socket.connected) throw new Error('Verbindung getrennt. Bitte nach dem Verbinden erneut senden.');
     try { return await socket.timeout(12000).emitWithAck('player:chat',payload); }
     catch { throw new Error('Keine Bestätigung erhalten. Bitte erneut senden.'); }
-  }, $('chat-badge'), () => switchTab('chat'));
+  }, $('chat-badge'), () => switchTab('chat'), (unread) => {
+    state.unreadChat = unread;
+    updateMessagesBadge();
+  });
 
   const phone = window.createPhonePlay(socket, showToast, () => {
     switchTab('action');
@@ -1031,17 +1039,40 @@
     syncPendingRoll();
   }
 
+  function hpProgress(p) {
+    const pct = Math.max(0, Math.min(100, Math.round((p.hp / Math.max(1, p.maxHp || 1)) * 100)));
+    return { pct, tone: pct <= 25 ? 'hp-low' : pct <= 55 ? 'hp-mid' : '' };
+  }
+
+  // XP add up over all levels. The bar only covers the current one.
+  function xpProgress(p) {
+    const xp = p.xp ?? 0;
+    const next = p.xpToNextLevel || 100;
+    const start = p.xpLevelStart ?? 0;
+    const pct = Math.max(0, Math.min(100, Math.round(((xp - start) / Math.max(1, next - start)) * 100)));
+    return { xp, next, pct, left: Math.max(0, next - xp) };
+  }
+
+  function renderBar(fill, { pct, tone }) {
+    fill.style.width = `${pct}%`;
+    fill.classList.toggle('hp-mid', tone === 'hp-mid');
+    fill.classList.toggle('hp-low', tone === 'hp-low');
+  }
+
   function renderHeader() {
     const p = state.gameState.player;
     els.hdrIcon.textContent = p.icon || '⚔️';
     els.hdrName.textContent = p.name || 'Held';
-    els.hdrLevel.textContent = `Lv ${p.level || 1}`;
-    els.hdrClass.textContent = p.raceName ? `${p.raceName} · ${p.className}` : (p.className || '');
-    els.hdrHp.textContent = `❤️ ${p.hp}/${p.maxHp}`;
-    els.hdrAc.textContent = `🛡️ ${p.ac ?? 12}`;
+    els.hdrLevel.textContent = `Stufe ${p.level || 1}`;
+    els.hdrHp.textContent = `${p.hp} / ${p.maxHp}`;
+    renderBar(els.hdrHpFill, hpProgress(p));
+    const xp = xpProgress(p);
+    els.hdrXp.textContent = xp.left ? `noch ${xp.left}` : 'Aufstieg!';
+    renderBar(els.hdrXpFill, xp);
+    els.heroOpen.setAttribute('aria-label', `${p.name}, Stufe ${p.level || 1}, ${p.hp} von ${p.maxHp} Leben, ` +
+      (xp.left ? `noch ${xp.left} XP bis Stufe ${(p.level || 1) + 1}` : 'Stufenaufstieg möglich') + '. Heldenansicht');
 
     const paused = Boolean(p.paused);
-    els.pauseBtn.classList.toggle('paused-active', paused);
     els.pauseBtnIcon.textContent = paused ? '▶' : '⏸';
     els.pauseBtnLabel.textContent = paused ? 'Weiter' : 'Pause';
     els.pausedBanner.classList.toggle('hidden', !paused);
@@ -1316,20 +1347,13 @@
     els.heroGold.textContent = String(player.gold ?? 0);
 
     // HP Bar
-    const maxHp = Math.max(1, player.maxHp || 1);
-    const hpPct = Math.max(0, Math.min(100, Math.round((player.hp / maxHp) * 100)));
     els.heroHpText.textContent = `${player.hp} / ${player.maxHp}`;
-    els.heroHpFill.style.width = `${hpPct}%`;
-    els.heroHpFill.classList.remove('hp-mid', 'hp-low');
-    if (hpPct <= 25) els.heroHpFill.classList.add('hp-low');
-    else if (hpPct <= 55) els.heroHpFill.classList.add('hp-mid');
+    renderBar(els.heroHpFill, hpProgress(player));
 
     // XP Bar
-    const xp = player.xp ?? 0;
-    const xpNext = Math.max(1, player.xpToNextLevel || 100);
-    const xpPct = Math.max(0, Math.min(100, Math.round((xp / xpNext) * 100)));
-    els.heroXpText.textContent = `${xp} / ${xpNext} XP`;
-    els.heroXpFill.style.width = `${xpPct}%`;
+    const xp = xpProgress(player);
+    els.heroXpText.textContent = `${xp.xp} / ${xp.next} XP` + (xp.left ? ` · noch ${xp.left}` : '');
+    renderBar(els.heroXpFill, xp);
 
     // Racial Trait
     if (player.raceTrait) {
@@ -2002,17 +2026,42 @@
     } else {
       els.whisperBadge.classList.add('hidden');
     }
+    updateMessagesBadge();
+  }
+
+  function updateMessagesBadge() {
+    const unread = state.unreadChat + state.unreadWhispers;
+    $('messages-badge').textContent = unread > 9 ? '9+' : String(unread);
+    $('messages-badge').classList.toggle('hidden', !unread);
+  }
+
+  function toggleMenu(open) {
+    if (open) {
+      const badge = $('gm-status-badge');
+      $('menu-gm-state').textContent = badge.dataset.state === 'free' ? '' : badge.textContent;
+    }
+    els.mainMenu.hidden = !open;
+    els.menuBtn.setAttribute('aria-expanded', String(open));
   }
 
   // ==================== TABS ====================
   const tabOffsets = new Map();
+  let tabBeforeHero = 'action';
   function switchTab(tabName) {
     const area = document.querySelector('.tab-content-area');
     tabOffsets.set(state.activeTab, area.scrollTop);
+    if (tabName === 'hero' && state.activeTab !== 'hero') tabBeforeHero = state.activeTab;
     state.activeTab = tabName;
+    toggleMenu(false);
+    const messages = tabName === 'chat' || tabName === 'whispers';
+    $('message-switch').hidden = !messages;
+    document.querySelectorAll('[data-messages]').forEach((btn) =>
+      btn.setAttribute('aria-pressed', String(btn.dataset.messages === tabName)));
+    els.heroOpen.setAttribute('aria-expanded', String(tabName === 'hero'));
+    $('menu-gm').classList.toggle('active', tabName === 'gm');
 
     document.querySelectorAll('.nav-tab').forEach((btn) => {
-      const active = btn.dataset.tab === tabName;
+      const active = btn.dataset.tab === (messages ? 'chat' : tabName);
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-selected', String(active));
     });
@@ -3447,7 +3496,31 @@
 
   // Bottom tabs
   document.querySelectorAll('.nav-tab').forEach((btn) => {
-    btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    btn.addEventListener('click', () => {
+      const secretOnly = btn.dataset.tab === 'chat' && state.unreadWhispers && !state.unreadChat;
+      switchTab(secretOnly ? 'whispers' : btn.dataset.tab);
+    });
+  });
+  document.querySelectorAll('[data-messages]').forEach((btn) => {
+    btn.addEventListener('click', () => switchTab(btn.dataset.messages));
+  });
+
+  // The hero in the header opens the character sheet, a second tap leads back.
+  els.heroOpen.addEventListener('click', () => {
+    const back = document.querySelector('[data-tab="journal"]').hidden && tabBeforeHero === 'journal' ? 'action' : tabBeforeHero;
+    switchTab(state.activeTab === 'hero' ? back : 'hero');
+  });
+
+  els.menuBtn.addEventListener('click', () => toggleMenu(els.mainMenu.hidden));
+  $('menu-gm').addEventListener('click', () => switchTab('gm'));
+  document.addEventListener('click', (e) => {
+    if (!els.menuBtn.contains(e.target)) toggleMenu(false);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !els.mainMenu.hidden) {
+      toggleMenu(false);
+      els.menuBtn.focus();
+    }
   });
 
   // Roll modal buttons

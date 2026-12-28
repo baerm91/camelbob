@@ -100,3 +100,12 @@ test('Verkaufspreis entspricht der Anzeige, Ausrüstung wird abgelegt', () => {
   assert.equal(lina.equipped.weapon,null);
   assert.ok(!lina.inventory.includes(item.name));
 });
+
+test('Der Erfahrungsbalken beginnt mit jeder Stufe neu', () => {
+  const {game, lina} = party();
+  assert.equal(game.getPlayerState(lina.id).player.xpLevelStart,0);
+  game.awardXp({amount:160,playerId:lina.id});
+  game.levelUpPlayer(lina.id,{statToBoost:'STR'});
+  const {xp,xpLevelStart,xpToNextLevel} = game.getPlayerState(lina.id).player;
+  assert.deepEqual([xp,xpLevelStart,xpToNextLevel],[160,100,250]);
+});

@@ -16,17 +16,6 @@
 #scene-card #forget-room {color:var(--text-secondary);text-decoration:underline}
 #scene-card .scene-description {color:#ced4e1;line-height:1.55;font-size:15px}
 
-.hdr-meta #hdr-class {min-width:0;overflow:hidden;text-overflow:ellipsis}
-.hdr-meta .hdr-hp, .hdr-meta .hdr-ac {flex:none}
-@media (max-width:430px) {
-  #hdr-class, #hdr-class + .hdr-sep {display:none}
-}
-@media (max-width:360px) {
-  .hero-mini .hdr-icon {display:none}
-  .play-header .hdr-actions {gap:3px}
-  .hdr-meta .hdr-sep {display:none}
-}
-
 #phone-settings label[for="voice-choice"] {justify-content:space-between;flex-wrap:wrap}
 #voice-choice {border:1px solid var(--border-gold);border-radius:8px;color:var(--gold-bright);background:var(--bg-surface);padding:8px;font:inherit;max-width:100%}
 #phone-settings #voice-info {margin:6px 0 8px;overflow-wrap:normal}

@@ -1,4 +1,4 @@
-window.createRoomChat = function createRoomChat(root, send, badge, openChat) {
+window.createRoomChat = function createRoomChat(root, send, badge, openChat, onUnread) {
   const notices = document.getElementById('toast-container');
   let slot;
   function clearPreviews() {
@@ -34,6 +34,7 @@ window.createRoomChat = function createRoomChat(root, send, badge, openChat) {
   function read() {
     unread=0;
     if (badge) badge.classList.add('hidden');
+    onUnread?.(unread);
     list.scrollTop=list.scrollHeight;
   }
   function update(messages=[], self, activeSlot) {
@@ -55,6 +56,7 @@ window.createRoomChat = function createRoomChat(root, send, badge, openChat) {
       unread+=incoming.length;
       badge.textContent=unread>9?'9+':String(unread);
       badge.classList.toggle('hidden',!unread);
+      onUnread?.(unread);
     }
     const follow=last===undefined || atBottom || messages.at(-1)?.author===self;
     last=newest;

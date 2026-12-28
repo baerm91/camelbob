@@ -2332,6 +2332,7 @@ export class GameEngine extends EventEmitter {
       } : {}),
       player: {
         ...p,
+        xpLevelStart: p.level > 1 ? getXpThreshold(p.level - 1) : 0,
         raceBonuses: appliedRaceBonuses(p),
         maxInventory,
         equipped,

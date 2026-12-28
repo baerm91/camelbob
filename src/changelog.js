@@ -1,8 +1,19 @@
-export const APP_VERSION = '4.0.0';
+export const APP_VERSION = '4.1.0';
 
 export const CHANGELOG = [
   {
     version: APP_VERSION,
+    title: 'Aufgeräumte Heldenansicht',
+    date: 'Dezember 2026',
+    highlights: [
+      {icon:'❤️',title:'Leben und Erfahrung im Blick',text:'Oben stehen deine Leben groß und lesbar. Der Balken darunter zeigt, wie viele XP bis zur nächsten Stufe fehlen.'},
+      {icon:'🛡️',title:'Dein Held links oben',text:'Tippe oben auf deinen Helden, um Werte, Ausrüstung und Geschichte zu öffnen. Ein zweiter Tipp führt zurück.'},
+      {icon:'💬',title:'Ein Tab für Nachrichten',text:'Gruppenchat und geheime Nachrichten liegen nebeneinander. Geheimes siehst weiterhin nur du.'},
+      {icon:'☰',title:'Menü rechts oben',text:'Leitung, Pause, Einladung, alle Abenteuer und Verlassen findest du jetzt im Menü.'}
+    ]
+  },
+  {
+    version: '4.0.0',
     title: 'Lebendige Welten',
     date: 'Dezember 2026',
     highlights: [

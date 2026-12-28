@@ -164,7 +164,7 @@
         class="backstory-textarea"
         rows="3"
         maxlength="600"
-        placeholder="Wer bist du, was treibt dich an, welches Geheimnis trägst du mit dir? (Kannst du auch später im Held-Tab bearbeiten.)"
+        placeholder="Wer bist du, was treibt dich an, welches Geheimnis trägst du mit dir? (Kannst du auch später in der Heldenansicht bearbeiten.)"
       ></textarea>
     </section>
 
@@ -181,39 +181,40 @@
   <div id="play-screen" class="screen play-screen hidden">
     <!-- Top Header -->
     <header class="play-header">
-      <div class="hero-mini">
-        <span id="hdr-icon" class="hdr-icon">⚔️</span>
-        <div class="hdr-info">
-          <div class="hdr-name-row">
+      <button id="hero-open" type="button" class="hero-mini" aria-controls="tab-hero" aria-expanded="false">
+        <span class="hdr-icon-wrap" aria-hidden="true">
+          <span id="hdr-icon" class="hdr-icon">⚔️</span>
+          <span id="hero-tab-badge" class="levelup-dot hidden">✨</span>
+        </span>
+        <span class="hdr-info">
+          <span class="hdr-name-row">
             <span id="hdr-name" class="hdr-name">Held</span>
-            <span id="hdr-level" class="hdr-level-pill">Lv 1</span>
-          </div>
-          <div class="hdr-meta">
-            <span id="hdr-class">Klasse</span>
-            <span class="hdr-sep">•</span>
-            <span id="hdr-hp" class="hdr-hp">❤️ 12/12</span>
-            <span class="hdr-sep">•</span>
-            <span id="hdr-ac" class="hdr-ac">🛡️ 12</span>
-          </div>
-        </div>
-      </div>
-      <div class="hdr-actions">
-        <a class="hdr-btn hdr-btn-icon" href="/" title="Alle Abenteuer" aria-label="Alle Abenteuer">🗺️</a>
-        <button id="hdr-invite-btn" type="button" class="hdr-btn hdr-btn-icon" title="Spieler per QR-Code einladen" aria-label="Spieler per QR-Code einladen">
-          <span>📲</span>
-        </button>
-        <button id="hdr-whats-new-btn" type="button" class="hdr-btn hdr-btn-icon" title="Was ist neu?" aria-label="Was ist neu?">
-          <span>✨</span>
-        </button>
-        <button id="pause-btn" type="button" class="hdr-btn" title="Pausieren / Fortsetzen">
-          <span id="pause-btn-icon">⏸</span>
-          <span id="pause-btn-label" class="hdr-btn-label">Pause</span>
-        </button>
-        <button id="leave-btn" type="button" class="hdr-btn hdr-btn-danger" title="Abenteuer verlassen">
-          <span>🚪</span>
-          <span class="hdr-btn-label">Verlassen</span>
-        </button>
-      </div>
+            <span id="hdr-level" class="hdr-level-pill">Stufe 1</span>
+          </span>
+          <span class="hdr-stat">
+            <span class="hdr-stat-label">Leben</span>
+            <span class="hdr-track"><span id="hdr-hp-fill" class="hp-bar-fill"></span></span>
+            <strong id="hdr-hp">12 / 12</strong>
+          </span>
+          <span class="hdr-stat hdr-stat-xp">
+            <span class="hdr-stat-label">XP</span>
+            <span class="hdr-track"><span id="hdr-xp-fill" class="xp-bar-fill"></span></span>
+            <span id="hdr-xp">noch 100</span>
+          </span>
+        </span>
+      </button>
+      <button id="menu-btn" type="button" class="hdr-btn menu-btn" aria-label="Menü" aria-expanded="false" aria-controls="main-menu">
+        <span class="menu-lines" aria-hidden="true"></span>
+        <span id="gm-tab-dot" class="gm-tab-dot hidden" aria-hidden="true"></span>
+      </button>
+      <nav id="main-menu" class="main-menu" aria-label="Menü" hidden>
+        <button id="menu-gm" type="button"><span aria-hidden="true">🧙</span>Leitung<small id="menu-gm-state"></small></button>
+        <button id="pause-btn" type="button"><span id="pause-btn-icon" aria-hidden="true">⏸</span><span id="pause-btn-label">Pause</span></button>
+        <button id="hdr-invite-btn" type="button"><span aria-hidden="true">📲</span>Spieler einladen</button>
+        <a href="/"><span aria-hidden="true">🗺️</span>Alle Abenteuer</a>
+        <button id="hdr-whats-new-btn" type="button"><span aria-hidden="true">✨</span>Was ist neu?</button>
+        <button id="leave-btn" type="button" class="menu-danger"><span aria-hidden="true">🚪</span>Abenteuer verlassen</button>
+      </nav>
     </header>
 
     <!-- Paused Banner -->
@@ -239,6 +240,12 @@
       <span class="roll-banner-pulse">🎲</span>
       <span id="pending-roll-banner-text">Würfelprobe erforderlich! Tippen zum Würfeln</span>
     </button>
+
+    <!-- Group chat and secret messages share one tab. The chat box only exists on the group side. -->
+    <div id="message-switch" class="message-switch" role="group" aria-label="Nachrichten" hidden>
+      <button type="button" data-messages="chat" aria-pressed="true">💬 Gruppe<span id="chat-badge" class="unread-badge hidden"></span></button>
+      <button type="button" data-messages="whispers" aria-pressed="false">🤫 Geheim<span id="whisper-badge" class="unread-badge hidden">0</span></button>
+    </div>
 
     <!-- Main Scrollable Tab Views -->
     <main class="tab-content-area">
@@ -706,34 +713,13 @@
         <span class="nav-icon">⚔️</span>
         <span class="nav-label">Aktion</span>
       </button>
-      <button type="button" class="nav-tab" data-tab="hero" role="tab" aria-selected="false">
-        <span class="nav-icon-wrap">
-          <span class="nav-icon">🛡️</span>
-          <span id="hero-tab-badge" class="levelup-dot hidden">✨</span>
-        </span>
-        <span class="nav-label">Held</span>
-      </button>
       <button type="button" class="nav-tab" data-tab="journal" role="tab" aria-selected="false" hidden>
         <span class="nav-icon">📜</span>
         <span class="nav-label">Journal</span>
       </button>
       <button type="button" class="nav-tab" data-tab="chat" role="tab" aria-selected="false">
-        <span class="nav-icon-wrap"><span class="nav-icon">💬</span><span id="chat-badge" class="unread-badge hidden"></span></span>
-        <span class="nav-label">Chat</span>
-      </button>
-      <button type="button" class="nav-tab" data-tab="whispers" role="tab" aria-selected="false">
-        <span class="nav-icon-wrap">
-          <span class="nav-icon">🤫</span>
-          <span id="whisper-badge" class="unread-badge hidden">0</span>
-        </span>
-        <span class="nav-label">Geheim</span>
-      </button>
-      <button type="button" class="nav-tab" data-tab="gm" role="tab" aria-selected="false">
-        <span class="nav-icon-wrap">
-          <span class="nav-icon">🧙</span>
-          <span id="gm-tab-dot" class="gm-tab-dot hidden" aria-hidden="true"></span>
-        </span>
-        <span class="nav-label">Leitung</span>
+        <span class="nav-icon-wrap"><span class="nav-icon">💬</span><span id="messages-badge" class="unread-badge hidden"></span></span>
+        <span class="nav-label">Nachrichten</span>
       </button>
     </nav>
   </div>

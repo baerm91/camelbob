@@ -1,5 +1,4 @@
 #atlas-open[hidden], #gm-atlas[hidden], .nav-tab[hidden], .atlas [hidden] {display:none!important}
-.bottom-nav:has([data-tab="journal"]:not([hidden])) {grid-template-columns:repeat(6,minmax(0,1fr))}
 .bottom-nav .nav-tab {padding-inline:1px; min-width:0}
 .header-actions:has(#atlas-open:not([hidden])) {flex-wrap:wrap}
 .atlas, .atlas-journal {
