@@ -85,7 +85,7 @@ function sight(w,hero,player,nearby) {
   const forest = nearby.some(f => f.kind==='forest' && f.shape==='polygon' && inside(hero.point,f.points));
   const skill = (player.modifiers?.WEI || 0) + (player.proficientSkills?.includes('Wahrnehmung') ? player.proficiencyBonus : 0);
   const r = (outside ? 80 : 16) * Math.max(.25,1+skill*.04+(hero.bonus||0)/100)
-    * (night ? dim : 1) * (forest ? .6 : 1) * (outside && {fog:.33,storm:.45,rain:.72,snow:.6}[w.weather] || 1);
+    * (night ? dim : 1) * (forest ? .6 : 1) * (outside && {fog:.5,storm:.45,rain:.72,snow:.6}[w.weather] || 1);
   const height = nearby.find(f=>f.id===hero.location)?.height || 0;
   const walls = [];
   for (const f of nearby) {

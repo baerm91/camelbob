@@ -40,12 +40,15 @@ window.createChart = function createChart(canvas, choose, load) {
       ['M-11 0L-9 5L-12 8 M-1 4L-3 10 M-16 12H13']],
     cave: [['M-17 8L-11 -4L-3 -10L8 -7L16 7Z','#a08c74'],['M-7 8Q0 -11 8 8Z','#382f29']],
     stairs: [['M-12 9H12V-9H6V-4H0V1H-6V6H-12Z','#fdf0cd']],
+    lock: [['M-17 11V-3H-13V-9H-7V-3H7V-9H13V-3H17V11H9V5Q9 -1 4 -1V11H-4V-1Q-9 -1 -9 5V11Z','#cbbf9f'],
+      ['M-4 0H4V7H-4Z','#805b3c'],['M0 0V7 M-17 -3H17 M-14 3H-11 M11 3H14']],
+    bridge: [['M-18 -4Q0 -13 18 -4V9H12Q10 -1 0 -1Q-10 -1 -12 9H-18Z','#cbbf9f'],['M-18 -8Q0 -17 18 -8 M-9 -12V-7 M0 -13V-8 M9 -12V-7']],
     pin: [['M0 5V-17L15 -13L0 -8Z','#be3828'],['M-4 6H5']],
     dot: [['M0 -6L6 0L0 6L-6 0Z','#ffe7a4']]
   };
   for (const shapes of Object.values(stamp)) for (const s of shapes) s[0] = new Path2D(s[0]);
   const aliases = {village:'town',city:'town',settlement:'town',tavern:'building',house:'building',
-    bridge:'building',ruin:'ruins',woods:'forest',mountains:'mountain',dungeon:'cave'};
+    weir:'lock',sluice:'lock',dam:'lock',mill:'building',watermill:'building',ruin:'ruins',woods:'forest',mountains:'mountain',dungeon:'cave'};
   function symbol(kind,x,y,size=1) {
     c.save();
     c.translate(x,y);
@@ -119,14 +122,31 @@ window.createChart = function createChart(canvas, choose, load) {
         c.restore();
       }
     } else if (water.test(kind)) {
-      line(value,'#477287',6);
-      line(value,'#93c4c6',3);
+      const size=Math.min(26,Math.max(7,cam.scale*4));
+      line(value,'#477287',size);
+      line(value,'#82b8bf',size-3);
+      line(value,'#c4e2df99',Math.max(1,size/9),[size*1.6,size*1.1]);
     } else if (/road|path|route/.test(kind)) {
       line(value,'#7c5c37',4);
       line(value,'#f3d9a3',2);
     } else {
       line(value,ink,kind==='wall'?5:2,kind==='door'?[5,4]:[]);
     }
+  }
+
+  // A place standing in a river is drawn as what spans it, even if the
+  // cartographer only called it a landmark.
+  function crossing(f,features) {
+    if (stamp[aliases[f.kind] || f.kind]) return f.kind;
+    const [x,y]=f.points[0];
+    const wet=features.some(r=>r.shape==='line' && water.test(r.kind) && r.points.some(([u,v],i)=>{
+      if (!i) return false;
+      const [a,b]=r.points[i-1];
+      const t=Math.max(0,Math.min(1,((x-a)*(u-a)+(y-b)*(v-b))/((u-a)**2+(v-b)**2 || 1)));
+      return Math.hypot(a+t*(u-a)-x,b+t*(v-b)-y)<2;
+    }));
+    if (!wet) return f.kind;
+    return /brücke|steg|furt/i.test(f.name) ? 'bridge' : /schleuse|wehr|damm/i.test(f.name) ? 'lock' : f.kind;
   }
 
   let labels,obstacles;
@@ -138,7 +158,7 @@ window.createChart = function createChart(canvas, choose, load) {
     c.fillStyle=lit?'#fff1c8':'#3e2d22';
     const half=Math.min(100,c.measureText(name).width/2);
     x=Math.min(width-half-4,Math.max(half+4,x));
-    const position=[y,y+(lit?56:-48),y+(lit?-17:17)].find(loc=>loc>8 && loc<height-8 &&
+    const position=[y,y+(lit?56:-48),y+(lit?-17:17),...(lit?[]:[y+34,y-65,y+51])].find(loc=>loc>8 && loc<height-8 &&
       !obstacles.some(([xx,yy,r])=>Math.abs(yy-loc)<8+r && Math.abs(xx-x)<r+half+3) &&
       !labels.some(([xx,yy,r])=>Math.abs(yy-loc)<17 && Math.abs(xx-x)<r+half+5));
     if (position==null) return;
@@ -261,7 +281,7 @@ window.createChart = function createChart(canvas, choose, load) {
       if (f===selected) circle(x,y,23,'#ffe29466','#913e24',2);
       if (f.shape==='point') {
         c.globalAlpha=f.visible ? 1 : .65;
-        symbol(f.kind,x,y,cam.macro ? .75 : 1);
+        symbol(crossing(f,features),x,y,cam.macro ? .75 : 1);
         obstacles.push([x,y,14]);
         c.globalAlpha=1;
         hits.push({x,y,f});

@@ -249,6 +249,18 @@ test('Zeit, Nebel, Licht und Wahrnehmung verändern das Sichtfeld ohne verdeckte
   assert.doesNotMatch(JSON.stringify(worldView(g,'lia')),/geheimnis/);
 });
 
+test('Vom Dorf aus bleiben Fluss und Schleuse auch im Nebel sichtbar, ohne eine Runde zu verbrauchen',()=>{
+  const g = setup({ready:false});
+  prepare(g,'map',{start:'hafen',features:[...features,line('strom','river',[[38,-60],[38,-12],[32,45]]),
+    {...line('schleuse','lock',[[38,-12]]),shape:'point'}]});
+  play(g,[{type:'weather',weather:'fog'}]);
+  const {round} = g;
+  prepare(g,'settings',{enabled:true});
+  assert.equal(g.round,round);
+  const seen = worldView(g,'lia').features.filter(f=>f.visible).map(f=>f.id);
+  assert.ok(seen.includes('strom') && seen.includes('schleuse'));
+});
+
 test('Bedingte Ereignisse warten, bei neuer Belegung blockierte Effekte halten die Weltzeit nicht an',()=>{
   const g = setup();
   play(g,[
