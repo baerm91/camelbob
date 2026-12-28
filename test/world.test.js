@@ -55,6 +55,29 @@ test('Unterbrochene Generierung, falsche Geometrie, verborgener Prolog und keine
   assert.equal(restoreWorld(undefined),null);
 });
 
+test('Karte für ein laufendes Abenteuer kennt den bisherigen Weg, ohne Runde oder Zeit zu verbrauchen',()=>{
+  const g = setup({ready:false});
+  const round = g.round;
+  g.world.weather = 'fog';
+  const {minutes} = g.world;
+  assert.throws(()=>prepare(g,'map',{start:'tal',visited:['geheimnis'],features}),/zugängliche/);
+  assert.throws(()=>prepare(g,'map',{start:'tal',visited:['hafen','truhe'],features}),/Übergang/);
+  assert.equal(g.world.stage,'world');
+  prepare(g,'map',{start:'berg',visited:['hafen','stube','tal'],features});
+  assert.equal(g.round,round);
+  assert.deepEqual([g.world.minutes,g.world.weather,g.world.start,g.world.chronicle.length],[minutes,'fog','berg',0]);
+  assert.equal(g.world.visited,undefined);
+  play(g);
+  for (const view of [worldView(g),worldView(g,'lia')]) {
+    const seen = id=>view.features.find(f=>f.id===id);
+    assert.ok(seen('hafen') && seen('stube') && seen('tal'));
+    assert.equal(seen('hafen').visible,false);
+    assert.equal(seen('berg').visible,true);
+    assert.equal(seen('geheimnis'),undefined);
+    assert.ok(view.heroes.every(h=>h.x===700));
+  }
+});
+
 test('Keine Geheimnisse oder verdeckten Koordinaten im öffentlichen und individuellen Zustand',()=>{
   const g = setup();
   const view = worldView(g);

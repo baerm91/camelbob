@@ -254,3 +254,19 @@ export function applyTurn(game,w,{map_actions,elapsed_minutes}) {
   advance(game,w,elapsed_minutes);
   observe(game,w);
 }
+
+// A map drawn for a running adventure already contains the route travelled so far.
+// Those places were seen in passing, so today's fog or darkness must not hide them.
+export function retrace(game,w,visited) {
+  const {start,minutes,weather} = w;
+  const route = visited.concat(start).map(id=>find(w.features,id));
+  if (route.some(f=>f.shape!=='point' || f.planned || f.hidden || f.closed)) throw new Error('Bereiste Orte müssen zugängliche Punkte sein.');
+  Object.assign(w,{start:route[0].id,minutes:720,weather:'clear'});
+  syncHeroes(game,w);
+  for (const [i,to] of route.slice(1).entries()) {
+    if (to.id===start) Object.assign(w,{minutes,weather});
+    travel(game,w,{type:to.plane===route[i].plane ? 'move_group' : 'enter_location',destination_id:to.id});
+    observe(game,w);
+  }
+  Object.assign(w,{start,minutes,weather});
+}

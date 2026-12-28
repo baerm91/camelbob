@@ -1,4 +1,4 @@
-import { validateWorld, expand, syncHeroes, applyTurn } from './world/actions.js';
+import { validateWorld, expand, syncHeroes, retrace, applyTurn } from './world/actions.js';
 import { project, context } from './world/views.js';
 import { randomUUID } from 'node:crypto';
 import { stages, settings, turnSchema } from './world/schema.js';
@@ -34,9 +34,11 @@ export function prepareWorld(game, payload) {
     const value = stages[stage].parse(data);
     if (stage === 'map') {
       if (w.start) throw new Error('Karte bereits erstellt.');
-      Object.assign(w,value,{stage:'ready'});
+      const {visited,...atlas} = value;
+      Object.assign(w,atlas,{stage:'ready'});
       validateWorld(game,w);
-      syncHeroes(game,w);
+      if (visited?.length && !w.heroes.length) retrace(game,w,visited);
+      else syncHeroes(game,w);
     } else if (stage === 'settings') {
       Object.assign(w.settings,value);
       w.stage = w.settings.enabled && !w.start ? 'world' : 'ready';
