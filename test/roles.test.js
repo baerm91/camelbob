@@ -165,6 +165,27 @@ test('Modelle mit Werkzeugen nur ohne Denkphase werden einmalig umgestellt',asyn
   assert.deepEqual(efforts,[undefined,'none','none']);
 });
 
+test('Ein fertiger Abschnitt übersteht den Verbindungswechsel mit derselben Vorgangs-ID',async()=>{
+  const sent = [];
+  let seated = true;
+  const socket = {connected:true,timeout:()=>({emitWithAck:async(_event,payload)=>{
+    assert.ok(socket.connected && seated,'Erst nach der Rückkehr des Helden senden');
+    sent.push(payload.request_id);
+    if (sent.length > 1) return {ok:true};
+    socket.connected = seated = false;
+    setTimeout(()=>{socket.connected = true;},5);
+    setTimeout(()=>{seated = true;},15);
+    throw new Error('socket has been disconnected');
+  }})};
+  const {deliver} = globalThis.CamelbobRoles;
+  const options = {seated:()=>seated,alive:()=>true,wait:1};
+  assert.deepEqual(await deliver(socket,{request_id:'a'},options),{ok:true});
+  assert.deepEqual(sent,['a','a']);
+  socket.connected = false;
+  await assert.rejects(deliver(socket,{},{...options,patience:3}),/Keine Verbindung/);
+  await assert.rejects(deliver(socket,{},{...options,alive:()=>false}),/unterbrochen/);
+});
+
 test('Bildmodelle von Gemini erscheinen nur beim Illustrator',async t=>{
   t.mock.method(globalThis,'fetch',async()=>Response.json({data:['models/gemini-3.8-flash','models/gemini-3.1-flash-image',
     'models/gemini-nano-banana-3','models/gemini-4-live','models/gemini-embedding-2'].map(id=>({id}))}));

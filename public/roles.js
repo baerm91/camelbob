@@ -270,6 +270,20 @@ globalThis.CamelbobRoles = (() => {
       ...(items && {items:outline(items)})};
   }
 
+  // Hosted connections are renewed every few minutes, a long generation outlives them.
+  // Hold the finished result until the hero is seated again. The request ID prevents doubles.
+  async function deliver(socket,payload,{seated,alive,wait=250,patience=240}) {
+    for (let attempt=1;;attempt++) {
+      for (let i=0; !(socket.connected && seated()); i++) {
+        if (!alive()) throw new Error('Leitung unterbrochen.');
+        if (i >= patience) throw new Error('Keine Verbindung zum Spielserver. Bitte erneut versuchen.');
+        await new Promise(done => setTimeout(done,wait));
+      }
+      try { return await socket.timeout(20000).emitWithAck('gm:tool',payload); }
+      catch (err) { if (attempt >= 4 || !alive()) throw err; }
+    }
+  }
+
   async function send(config,url,body,signal,usage) {
     const res = await post(url,{...headers(config),'Content-Type':'application/json'},body,signal);
     if (!res.ok) {
@@ -417,6 +431,6 @@ globalThis.CamelbobRoles = (() => {
     }
     throw new Error('Bild zu groß für die Übertragung.');
   }
-  return {post,panel,models,workflow,expandTool,illustrate,configFor,generate};
+  return {post,deliver,panel,models,workflow,expandTool,illustrate,configFor,generate};
 })();
 

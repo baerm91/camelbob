@@ -103,6 +103,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
   let prevPendingRollIds = new Set();
   let resumeAttempted = false;
   let claiming = false;
+  let seated = false; // This connection belongs to the hero again, not just any connection.
   let vaultLoadedFor = null;
   let vaultLoading = false;
   let vaultTimer = null;
@@ -778,13 +779,9 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
       payload.world_revision = turn.revision;
       payload.request_id = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('.');
     }
-    const send = () => socket.timeout(20000).emitWithAck('gm:tool',payload);
-    let reply;
-    try { reply = await send(); }
-    catch (err) {
-      if (!transactional || !socket.connected || !active || leaseId !== payload.leaseId) throw err;
-      reply = await send(); // Lost acknowledgement. Same revision and request ID.
-    }
+    const reply = transactional
+      ? await window.CamelbobRoles.deliver(socket,payload,{seated:()=>seated,alive:()=>active && leaseId === payload.leaseId})
+      : await socket.timeout(20000).emitWithAck('gm:tool',payload);
     if (reply?.code === 'STALE_WORLD') throw Object.assign(new Error('Spielstand inzwischen geändert. Bitte nochmals reagieren.'), {code:reply.code});
     if (transactional && reply?.ok) turn.revision = reply.result.worldRevision;
     if (name === 'narrate' && !reply?.ok) {
@@ -830,6 +827,8 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
     abortCtrl = new AbortController();
     renderStatus();
     setFeedback('Lade Spielstand …');
+    // A sleeping phone would cut off the answer of the AI.
+    const awake = await navigator.wakeLock?.request('screen').catch(() => null);
 
     try {
       const stateReply = await socket.timeout(15000).emitWithAck('gm:state', { leaseId });
@@ -1045,6 +1044,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
       showUsage(turn);
       abortCtrl = null;
       running = false;
+      awake?.release().catch(() => {});
       renderStatus();
       if (queuedReason && active && !paused && autoRunEl.checked) {
         const next = queuedReason;
@@ -1200,8 +1200,11 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
     }
   });
 
+  socket.on('disconnect', () => { seated = false; });
+
   function update(game) {
     gameState = game;
+    seated = Boolean(socket.connected && game?.player?.id);
     if (active && game?.gmHost && game.gmHost.playerId !== game.player?.id) {
       deactivateLocal(`${game.gmHost.name} hat die Spielleitung übernommen.`, false);
     }
