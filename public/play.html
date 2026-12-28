@@ -246,7 +246,12 @@
       <section id="tab-action" class="tab-panel active" role="tabpanel">
         <div id="scene-map" class="scene-map" hidden>
           <canvas aria-hidden="true"></canvas>
-          <button type="button" aria-label="Karte vergrößern" title="Karte vergrößern">⤢</button>
+          <button type="button" data-home aria-label="Zurück zu den Helden" title="Zurück zu den Helden" hidden>⌖</button>
+          <div>
+            <button type="button" data-out aria-label="Herauszoomen">−</button>
+            <button type="button" data-in aria-label="Heranzoomen">+</button>
+            <button type="button" data-open aria-label="Ganze Karte öffnen" title="Ganze Karte öffnen">⤢</button>
+          </div>
         </div>
         <!-- Scene Card -->
         <article id="scene-card" class="card scene-card">

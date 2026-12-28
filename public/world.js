@@ -65,12 +65,18 @@ window.createAtlas = function createAtlas({journal,showJournal,propose,socket,pr
     }
   });
   const {cam}=chart;
-  // A still excerpt around the heroes for the action tab. Touching it scrolls the page or opens the map.
-  const mini=preview && window.createChart(preview.querySelector('canvas'),()=>{},(...args)=>excerpt(...args).catch(()=>null));
+  // A small map around the heroes for the action tab. Drag and zoom work in place, a tap opens the large map.
+  const mini=preview && window.createChart(preview.querySelector('canvas'),()=>openMap(),(...args)=>excerpt(...args).catch(()=>null));
+  let framed='', heroesAt='';
+  const frame=()=>JSON.stringify(mini.cam);
   if (mini) {
     const picture=preview.querySelector('canvas');
-    picture.onwheel=picture.onpointerdown=picture.onkeydown=null;
-    picture.onclick=preview.querySelector('button').onclick=()=>openMap();
+    const part=name=>preview.querySelector('[data-'+name+']');
+    const moved=()=>{ part('home').hidden=frame()===framed; };
+    for (const type of ['wheel','pointermove','pointerup']) picture.addEventListener(type,moved);
+    for (const [name,factor] of [['in',1.4],['out',1/1.4]]) part(name).onclick=()=>{ mini.zoom(factor); moved(); };
+    part('home').onclick=()=>{ framed=''; drawPreview(); };
+    part('open').onclick=()=>openMap();
     new ResizeObserver(()=>drawPreview()).observe(picture);
   }
   const panel=get('.atlas-map'), info=el('info');
@@ -173,9 +179,17 @@ window.createAtlas = function createAtlas({journal,showJournal,propose,socket,pr
     const [xs,ys]=['x','y'].map(axis=>heroes.map(f=>f[axis]));
     const span=list=>Math.max(...list)-Math.min(...list);
     const middle=list=>(Math.max(...list)+Math.min(...list))/2;
-    const radius=self.plane==='world'?55:12;
-    Object.assign(mini.cam,{plane:self.plane,macro:false,x:middle(xs),y:middle(ys),
-      scale:Math.min((w-60)/(span(xs)+2*radius),(h-30)/(span(ys)+2*radius))});
+    // Keep the player's own view until the heroes move on.
+    const position=JSON.stringify([key,heroes.map(f=>[f.id,f.x,f.y,f.plane])]);
+    if (!framed || position!==heroesAt || frame()===framed) {
+      const radius=self.plane==='world'?55:12;
+      // The buttons cover a strip on the right.
+      const scale=Math.min((w-110)/(span(xs)+2*radius),(h-30)/(span(ys)+2*radius));
+      Object.assign(mini.cam,{plane:self.plane,macro:false,x:middle(xs)+25/scale,y:middle(ys),scale});
+      framed=frame();
+      heroesAt=position;
+      preview.querySelector('[data-home]').hidden=true;
+    }
     mini.update({view,player,pins:[],targets:new Set(),selected:null,
       layers:{...layers(),markers:false,rumors:false,pins:false}});
   }
