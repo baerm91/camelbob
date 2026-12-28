@@ -22,6 +22,21 @@ test('Szenenbild bleibt über Züge erhalten und kann keine neue Szene überschr
   assert.equal(game.scene.imageUrl,'/given.png');
   assert.equal(game.scene.artId,undefined);
 });
+test('Auf Wunsch der Leitung ersetzt ein neues Bild nur das der laufenden Szene',()=>{
+  const game=fresh();
+  const first=game.narrate({title:'Tor',mood:'forest'});
+  game.attachArt(first.artId,'/tor.png');
+  const next=game.narrate({title:'Schlüssel',mood:'forest'});
+  const {round,worldRevision}=game;
+  const {updatedAt}=game.scene;
+  const done=game.illustrateScene(next.id,'/jetzt.png');
+  assert.deepEqual(game.illustrateScene(next.id,'/jetzt.png'),done);
+  assert.equal(game.scene.imageUrl,'/jetzt.png');
+  assert.deepEqual(game.narrationHistory.map(e=>e.imageUrl),['/tor.png','/jetzt.png']);
+  assert.deepEqual([game.round,game.worldRevision,game.scene.updatedAt],[round,worldRevision,updatedAt]);
+  assert.throws(()=>game.illustrateScene(first.id,'/alt.png'),/weitergegangen/);
+  assert.throws(()=>fresh().illustrateScene(undefined,'/leer.png'),/weitergegangen/);
+});
 test('Bestiarium trennt Flucht und Sieg, zählt jeden Gegner nur einmal und bleibt im Spielstand',()=>{
   const g=fresh();
   const pair=['A','B'].map(name=>g.manageEnemies({action:'add',name,kind:'Wolf',hp:6}));

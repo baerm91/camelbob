@@ -8,7 +8,8 @@ globalThis.CamelbobRoles = (() => {
     map: 'Du bist Kartograf. Entwirf um den aktuellen Ort eine zusammenhängende, eigenständige Landschaft. Plane politische und natürliche Makroflächen, regionale Orte, Wege, Flussläufe und ein betretbares Gebäude mit verknüpften Türen und Innenraum. Nutze gemeinsame Weltkoordinaten, wenige Stützpunkte, stabile IDs und passende Abstände für die Sichtweite. Kartiere rund um das nahe Umland einen Streifen über die Sichtweite hinaus und führe Wege und Flüsse dort weiter, damit nichts abrupt endet. Beachte bestehende Reiseberichte, Topografie und alle Ortsverweise der Quests. Kein Raster.',
     expansion: 'Du bist Kartograf. Erweitere ausschließlich das noch fehlende Gebiet entsprechend der tatsächlichen Erkundung. Benutze die angeforderte region exakt. Wahre Klima, Grenzen und etablierte Orte. Setze bestehende Straßen und Flüsse unter ihrer ursprünglichen ID mit extensions fort. Erster Punkt ist genau der vorhandene Endpunkt. Ergänze über das Reiseziel hinaus einen Streifen von mindestens einer Sichtweite. Gib nur Ergänzungen aus.',
     summary: 'Du bist der Chronist. Verdichte die bisherige Zusammenfassung und das neue Kapitel auf Deutsch auf höchstens 1200 Zeichen. Bewahre Entscheidungen, Versprechen, offene Konflikte und Folgen. Trenne Gerüchte von Tatsachen. Strukturierte Fakten haben Vorrang. Erfinde keine neuen Fakten.',
-    art: 'Eigenständige atmosphärische Landschaftsillustration im Querformat, malerische Lichtführung, keine Schrift, keine bekannten Figuren. Zeige nur diese öffentlich erzählte Szene.'
+    art: 'Eigenständige atmosphärische Landschaftsillustration im Querformat, malerische Lichtführung, keine Schrift, keine bekannten Figuren. Zeige nur diese öffentlich erzählte Szene.',
+    situation: 'Eigenständige atmosphärische Illustration im Querformat, malerische Lichtführung, familienfreundlich, keine Schrift, keine Figuren aus bekannten Werken. Zeige genau den Augenblick dieser öffentlich erzählten Szene mit den genannten Helden am beschriebenen Ort.'
   };
   const expandTool = {type:'function',function:{
     name:'expand_map',
@@ -406,9 +407,10 @@ globalThis.CamelbobRoles = (() => {
     return {prepare,digest,expand};
   }
 
-  async function illustrate({config,scene,signal,usage}) {
+  async function illustrate({config,scene,heroes,signal,usage}) {
     if (!config.model) throw new Error('Bildmodell fehlt.');
-    const prompt = prompts.art + '\n' + JSON.stringify({title:scene.title,description:scene.description,mood:scene.mood});
+    const prompt = (heroes ? prompts.situation : prompts.art) + '\n' +
+      JSON.stringify({title:scene.title,description:scene.description,mood:scene.mood,heroes});
     const {model,providerId,url} = config;
     const router = providerId === 'openrouter';
     const endpoint = router ? url : url.replace(/\/chat\/completions$/, '/images/generations');

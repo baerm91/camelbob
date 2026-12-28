@@ -8,6 +8,7 @@ export const CHANGELOG = [
     highlights: [
       {icon:'🗺️',title:'Karte und Journal',text:'Entdecke Orte und Innenräume, verfolge mehrere Aufträge und übernimm bekannte Ziele in deinen Aktionsentwurf.'},
       {icon:'⏳',title:'Eure Entscheidungen bleiben',text:'Die Spielzeit schreitet mit euren Handlungen voran. Fraktionen, Figuren und Ereignisse verändern die Welt auch fern der Gruppe.'},
+      {icon:'🎨',title:'Mitten im Geschehen',text:'Ein Kartenausschnitt zeigt eure Helden direkt unter Aktion. Die Leitung kann die laufende Szene jederzeit illustrieren lassen.'},
       {icon:'🧙',title:'Leitung nach Maß',text:'Wähle Modelle für Welt, Karte, Chronik und Bilder. Bestehende Abenteuer erhalten nur auf Wunsch eine Welt.'}
     ]
   },

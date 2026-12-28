@@ -1,6 +1,6 @@
 // Only the projected view enters this module. Personal annotations never enter
 // the shared screen or the narrator prompt.
-window.createAtlas = function createAtlas({journal,showJournal,propose,socket}={}) {
+window.createAtlas = function createAtlas({journal,showJournal,propose,socket,preview}={}) {
   const personal = Boolean(journal);
   const trigger = document.getElementById('atlas-open');
   const dialog = document.createElement('dialog');
@@ -44,15 +44,19 @@ window.createAtlas = function createAtlas({journal,showJournal,propose,socket}={
   document.body.append(dialog);
   const get=selector=>dialog.querySelector(selector);
   const el=name=>get('[data-'+name+']');
+  async function excerpt(view,bounds) {
+    const result=await socket.timeout(8000).emitWithAck('world:viewport',{
+      personal,id:view.id,revision:view.viewport,...bounds
+    });
+    if (result.error) throw new Error();
+    return result;
+  }
   const chart=window.createChart(get('canvas'),choose,async (view,bounds)=>{
     const loading=el('loading');
     loading.hidden=false;
     loading.textContent='Karte lädt …';
     try {
-      const result=await socket.timeout(8000).emitWithAck('world:viewport',{
-        personal,id:view.id,revision:view.viewport,...bounds
-      });
-      if (result.error) throw new Error();
+      const result=await excerpt(view,bounds);
       loading.hidden=true;
       return result;
     } catch {
@@ -61,6 +65,14 @@ window.createAtlas = function createAtlas({journal,showJournal,propose,socket}={
     }
   });
   const {cam}=chart;
+  // A still excerpt around the heroes for the action tab. Touching it scrolls the page or opens the map.
+  const mini=preview && window.createChart(preview.querySelector('canvas'),()=>{},(...args)=>excerpt(...args).catch(()=>null));
+  if (mini) {
+    const picture=preview.querySelector('canvas');
+    picture.onwheel=picture.onpointerdown=picture.onkeydown=null;
+    picture.onclick=preview.querySelector('button').onclick=()=>openMap();
+    new ResizeObserver(()=>drawPreview()).observe(picture);
+  }
   const panel=get('.atlas-map'), info=el('info');
   const legend=get('aside');
   journal ||= get('.atlas-journal');
@@ -151,6 +163,21 @@ window.createAtlas = function createAtlas({journal,showJournal,propose,socket}={
       Math.max(100,h-110)/Math.max(2*radius,Math.max(...ys)-Math.min(...ys)));
     menus();
     redraw();
+  }
+  function drawPreview() {
+    if (!mini || !view || preview.hidden) return;
+    const self=me();
+    const {clientWidth:w,clientHeight:h}=preview.querySelector('canvas');
+    if (!self || !w) return;
+    const heroes=view.heroes.filter(f=>f.plane===self.plane);
+    const [xs,ys]=['x','y'].map(axis=>heroes.map(f=>f[axis]));
+    const span=list=>Math.max(...list)-Math.min(...list);
+    const middle=list=>(Math.max(...list)+Math.min(...list))/2;
+    const radius=self.plane==='world'?55:12;
+    Object.assign(mini.cam,{plane:self.plane,macro:false,x:middle(xs),y:middle(ys),
+      scale:Math.min((w-60)/(span(xs)+2*radius),(h-30)/(span(ys)+2*radius))});
+    mini.update({view,player,pins:[],targets:new Set(),selected:null,
+      layers:{...layers(),markers:false,rumors:false,pins:false}});
   }
   function center(f) {
     choose(f);
@@ -338,6 +365,7 @@ window.createAtlas = function createAtlas({journal,showJournal,propose,socket}={
     if (next && next===view && id===player) return true;
     const available=next?.stage==='ready';
     trigger.hidden=!available || (personal && !next.settings.enabled);
+    if (preview) preview.hidden=trigger.hidden || !next.heroes.length;
     if (!available) {
       dialog.close();
       journal.replaceChildren();
@@ -379,6 +407,7 @@ window.createAtlas = function createAtlas({journal,showJournal,propose,socket}={
     const position=JSON.stringify(me());
     if (position!==lastPosition) ready=false;
     lastPosition=position;
+    drawPreview();
     if (initial) {
       initial=false;
       queueMicrotask(()=>{if(view) openJournal();});

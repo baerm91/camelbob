@@ -244,6 +244,10 @@
     <main class="tab-content-area">
       <!-- TAB 1: AKTION -->
       <section id="tab-action" class="tab-panel active" role="tabpanel">
+        <div id="scene-map" class="scene-map" hidden>
+          <canvas aria-hidden="true"></canvas>
+          <button type="button" aria-label="Karte vergrößern" title="Karte vergrößern">⤢</button>
+        </div>
         <!-- Scene Card -->
         <article id="scene-card" class="card scene-card">
           <div class="scene-top-row">
@@ -261,6 +265,7 @@
             <button type="button" id="read-scene">▶ Vorlesen</button>
             <button type="button" id="history-toggle" aria-expanded="false" aria-controls="story-log">Rückblick</button>
             <button type="button" id="atlas-open" hidden>Karte</button>
+            <button type="button" id="scene-illustrate" hidden>🎨 Szene illustrieren</button>
             <button type="button" id="phone-options" aria-expanded="false" aria-controls="phone-settings">⚙ Handy</button>
           </div>
           <section id="phone-settings" hidden aria-label="Handy-Einstellungen">
@@ -629,6 +634,7 @@
           <div id="gm-lock-notice" class="gm-lock-notice" hidden></div>
           <div id="gm-active-controls" class="gm-active-controls" hidden>
             <button type="button" id="gm-run-now" class="btn-primary">▶ Jetzt reagieren</button>
+            <button type="button" id="gm-illustrate" class="btn-secondary" hidden>🎨 Szene illustrieren</button>
             <div class="gm-controls-row">
               <button type="button" id="gm-pause" class="btn-secondary">⏸ Automatik pausieren</button>
               <button type="button" id="gm-stop" class="btn-danger">🔓 Spielleitung freigeben</button>

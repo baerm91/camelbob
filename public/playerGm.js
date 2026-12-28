@@ -79,6 +79,8 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
   const autoRunEl = el('gm-auto-run');
   const startBtn = el('gm-start');
   const runNowBtn = el('gm-run-now');
+  // One in the leader's panel, one right below the scene.
+  const artBtns = [el('gm-illustrate'), el('scene-illustrate')];
   const pauseBtn = el('gm-pause');
   const stopBtn = el('gm-stop');
   const feedbackEl = el('gm-feedback');
@@ -103,6 +105,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
   let prevPendingRollIds = new Set();
   let resumeAttempted = false;
   let claiming = false;
+  let drawing = false;
   let seated = false; // This connection belongs to the hero again, not just any connection.
   let vaultLoadedFor = null;
   let vaultLoading = false;
@@ -390,6 +393,11 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
     startBtn.disabled = otherOnline || claiming;
     pauseBtn.textContent = paused ? '▶ Automatik fortsetzen' : '⏸ Automatik pausieren';
     runNowBtn.disabled = running;
+    for (const btn of artBtns) {
+      btn.hidden = !isMe || !gameState?.narrationId;
+      btn.disabled = running;
+      btn.textContent = drawing ? '🎨 Bild entsteht …' : '🎨 Szene illustrieren';
+    }
     activeSlotBadgeEl.textContent = gameState?.activeSlot || 'default';
 
     if (tabDotEl) {
@@ -649,6 +657,39 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
     runGmTurn('manual', skipWaiting);
   });
 
+  for (const btn of artBtns) btn.addEventListener('click', async () => {
+    if (!active || running) return;
+    if (!roles.illustrate()) {
+      const hint = 'Wähle zuerst unter Leitung → KI-Rollen & Verbrauch → Illustrator einen Anbieter und ein Bildmodell.';
+      setFeedback(hint, true);
+      toast?.({ icon: '🎨', title: 'Noch kein Illustrator', message: hint });
+      return;
+    }
+    if (gameState?.scene?.imageUrl && !confirm('Diese Szene hat schon ein Bild. Durch ein neues ersetzen?')) return;
+    await runGmTurn('illustrate');
+  });
+
+  // Only what everyone at the table can see goes to the image provider.
+  async function drawScene(execute, signal, count) {
+    const {scene, narrationId, party} = gameState;
+    drawing = true;
+    renderStatus();
+    setFeedback('Illustrator arbeitet …');
+    try {
+      const imageBase64 = await window.CamelbobRoles.illustrate({
+        config: roles.config('art'), scene, signal, usage: u => count('art', u),
+        heroes: party.map(({name, raceName, className}) => ({name, raceName, className}))
+      });
+      const result = await execute('attach_artwork', {narrationId, imageBase64});
+      if (!result?.ok) throw new Error(result?.error || 'Bild konnte nicht gespeichert werden.');
+      setFeedback('Das neue Bild ist bei allen zu sehen.');
+      toast?.({ icon: '🎨', title: 'Bild fertig', message: 'Es ist jetzt bei allen in der Szene zu sehen.' });
+    } catch (err) {
+      if (active) toast?.({ icon: '🎨', title: 'Kein neues Bild', message: formatFetchError(err) });
+      throw err;
+    } finally { drawing = false; }
+  }
+
   function scheduleTurn(reason, delay = 800) {
     if (!active || paused || !autoRunEl.checked) return;
     if (running) {
@@ -779,7 +820,8 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
       payload.world_revision = turn.revision;
       payload.request_id = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('.');
     }
-    const reply = transactional
+    // A stored picture is recognised again, so it may be sent twice as well.
+    const reply = transactional || name === 'attach_artwork'
       ? await window.CamelbobRoles.deliver(socket,payload,{seated:()=>seated,alive:()=>active && leaseId === payload.leaseId})
       : await socket.timeout(20000).emitWithAck('gm:tool',payload);
     if (reply?.code === 'STALE_WORLD') throw Object.assign(new Error('Spielstand inzwischen geändert. Bitte nochmals reagieren.'), {code:reply.code});
@@ -816,7 +858,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
     const apiKey = apiKeyEl.value.trim();
     const model = modelEl.value.trim();
     const url = resolveChatUrl(providerId, baseUrlEl.value);
-    if (reason !== 'prepare' && (!url || !model || (!apiKey && !provider.keyOptional))) {
+    if (!['prepare','illustrate'].includes(reason) && (!url || !model || (!apiKey && !provider.keyOptional))) {
       setFeedback('Bitte Anbieter, Modell und API-Schlüssel prüfen.', true);
       return;
     }
@@ -855,6 +897,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
       };
       turn.workflow = window.CamelbobRoles.workflow({ui:roles,state:s,guides:spec.guides,signal,
         usage:count,execute,feedback:setFeedback});
+      if (reason === 'illustrate') return await drawScene(execute, signal, count);
       if (reason === 'prepare') {
         await turn.workflow.prepare(true);
         return setFeedback('Welt gespeichert. Der Rundenzähler bleibt unverändert.');

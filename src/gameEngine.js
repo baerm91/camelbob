@@ -2049,6 +2049,23 @@ export class GameEngine extends EventEmitter {
     return target;
   }
 
+  assertCurrentScene(narrationId) {
+    const entry = this.narrationHistory.at(-1);
+    if (!entry || entry.id !== narrationId) throw new Error('Die Szene ist inzwischen weitergegangen.');
+    return entry;
+  }
+
+  illustrateScene(narrationId, imageUrl) {
+    const entry = this.assertCurrentScene(narrationId);
+    if (this.scene.imageUrl !== imageUrl) {
+      this.scene.artId = entry.artId = makeId('scene');
+      this.scene.imageUrl = entry.imageUrl = imageUrl;
+      this.emitState();
+      this.scheduleSave();
+    }
+    return {ok:true,artId:this.scene.artId,imageUrl};
+  }
+
   attachArt(artId, imageUrl) {
     const target = this.artTarget(artId);
     if (target.imageUrl && target.imageUrl !== imageUrl) throw new Error('Dieses Motiv hat bereits ein Bild.');

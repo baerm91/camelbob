@@ -1,4 +1,4 @@
-import { publishArt } from './art.js';
+import { publishArt, publishSceneArt } from './art.js';
 import { WORLD_GUIDE, MAP_GUIDE, ACTION_GUIDE, WORLD_SCHEMAS } from './world.js';
 const guides = {world:WORLD_GUIDE,map:MAP_GUIDE,actions:ACTION_GUIDE,schemas:WORLD_SCHEMAS};
 import crypto from 'node:crypto';
@@ -697,10 +697,12 @@ export function installPlayerGm(io, engine, cloud, customVaultStore) {
           if (cloud) await engine.refresh();
           const authorized = game => verifyHost(game,socket.data.playerId,payload.leaseId);
           if (!authorized(engine)) return done({ok:false,code:'NOT_HOST'});
-          const {artId,imageBase64} = payload.args || {};
+          const {artId,narrationId,imageBase64} = payload.args || {};
           if (typeof imageBase64 !== 'string' || imageBase64.length > 960000) return done({ok:false,error:'Bild zu groß.'});
           try {
-            return done({ok:true,result:await publishArt(engine,artId,Buffer.from(imageBase64,'base64'),authorized)});
+            const image = Buffer.from(imageBase64,'base64');
+            return done({ok:true,result:await (narrationId ? publishSceneArt(engine,narrationId,image,authorized)
+              : publishArt(engine,artId,image,authorized))});
           } catch (error) { return done({ok:false,error:error.message}); }
         }
         // Reading must not write the room or wait behind other players' changes.

@@ -25,10 +25,7 @@ async function fromChatGPT(file) {
   return Buffer.concat(chunks);
 }
 
-export async function publishArt(engine, artId, source, authorized = () => true) {
-  if (engine.change) await engine.refresh();
-  const target = engine.artTarget(artId);
-  if (target.imageUrl) return {ok:true,artId,imageUrl:target.imageUrl};
+async function upload(engine, source) {
   const bytes = Buffer.isBuffer(source) ? source : await fromChatGPT(source);
   const ext = bytes.subarray(0,8).toString('hex') === '89504e470d0a1a0a' ? 'png'
     : bytes.subarray(0,3).toString('hex') === 'ffd8ff' ? 'jpg'
@@ -41,11 +38,31 @@ export async function publishArt(engine, artId, source, authorized = () => true)
     await mkdir(directory(),{recursive:true});
     await writeFile(path.join(directory(),name),bytes);
   }
-  const commit = game => {
+  return '/api/art/'+name;
+}
+
+function commit(engine, authorized, attach) {
+  const run = game => {
     if (!authorized(game)) throw new Error('Spielleitung hat gewechselt.');
-    return game.attachArt(artId,'/api/art/'+name);
+    return attach(game);
   };
-  return engine.change ? engine.change(commit) : commit(engine);
+  return engine.change ? engine.change(run) : run(engine);
+}
+
+export async function publishArt(engine, artId, source, authorized = () => true) {
+  if (engine.change) await engine.refresh();
+  const target = engine.artTarget(artId);
+  if (target.imageUrl) return {ok:true,artId,imageUrl:target.imageUrl};
+  const url = await upload(engine,source);
+  return commit(engine,authorized,game => game.attachArt(artId,url));
+}
+
+// Requested by the leader for the scene on screen. A former picture stays until the new one is stored.
+export async function publishSceneArt(engine, narrationId, source, authorized = () => true) {
+  if (engine.change) await engine.refresh();
+  engine.assertCurrentScene(narrationId);
+  const url = await upload(engine,source);
+  return commit(engine,authorized,game => game.illustrateScene(narrationId,url));
 }
 
 export function mountArt(app, cloud, express) {

@@ -968,6 +968,7 @@
   });
   const playerGm = window.createPlayerGm(socket, showToast);
   const atlas = window.createAtlas({socket,
+    preview: $('scene-map'),
     journal: $('tab-journal'),
     showJournal: () => switchTab('journal'),
     propose(text) {
