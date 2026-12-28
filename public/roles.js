@@ -243,16 +243,39 @@ globalThis.CamelbobRoles = (() => {
       body:JSON.stringify(withoutReasoning.has(id) ? {...body,reasoning_effort:'none'} : body)
     });
     const res = await call();
-    if (res.status !== 400 || !body.tools || withoutReasoning.has(id) || !/reasoning_effort/.test(await res.text())) return res;
+    if (res.status !== 400 || !body.tools || withoutReasoning.has(id) || !/reasoning_effort/.test(await res.clone().text())) return res;
     withoutReasoning.add(id);
     return call();
+  }
+
+  // The provider's own words say what to change. Keys must not appear on the page.
+  async function refusal(res,apiKey) {
+    try {
+      const text = await res.text();
+      let data;
+      try { data = JSON.parse(text); } catch { return ''; }
+      const message = (Array.isArray(data) ? data[0] : data)?.error?.message;
+      if (typeof message !== 'string') return '';
+      return (apiKey ? message.replaceAll(apiKey,'…') : message).replace(/\b(sk-|AIza)[\w*.-]+/g,'…').slice(0,300);
+    } catch { return ''; }
+  }
+
+  // Some providers (such as Gemini) refuse nested schemas with many limits.
+  // The structure is enough for the model, the server validates every limit anyway.
+  function outline(schema) {
+    if (Array.isArray(schema.anyOf)) return {anyOf:schema.anyOf.map(outline)};
+    const {type,description,required,properties,items} = schema;
+    return {type,...(description && {description}),...(schema.enum && {enum:schema.enum}),...(required?.length && {required}),
+      ...(properties && {properties:Object.fromEntries(Object.entries(properties).map(([k,v])=>[k,outline(v)]))}),
+      ...(items && {items:outline(items)})};
   }
 
   async function send(config,url,body,signal,usage) {
     const res = await post(url,{...headers(config),'Content-Type':'application/json'},body,signal);
     if (!res.ok) {
       usage();
-      throw Object.assign(new Error('Anbieter meldet HTTP ' + res.status + '. Modell, Berechtigung und Endpunkt prüfen.'),{status:res.status});
+      const reason = await refusal(res,config.apiKey);
+      throw Object.assign(new Error('Anbieter meldet HTTP ' + res.status + '. ' + (reason || 'Modell, Berechtigung und Endpunkt prüfen.')),{status:res.status});
     }
     const data = await res.json();
     usage(data.usage);
@@ -260,7 +283,8 @@ globalThis.CamelbobRoles = (() => {
   }
 
   async function generate({stage,guides,context,config,signal,usage,commit}) {
-    const schema = guides.schemas[stage];
+    let schema = guides.schemas[stage];
+    let simple = false;
     const role = stage === 'expansion' ? 'map' : stage;
     const guide = role === 'summary' ? '' : guides[role];
     if (!config.model) throw new Error(names[role] + ' braucht eine Modell-ID.');
@@ -288,6 +312,13 @@ globalThis.CamelbobRoles = (() => {
         cut = response.stop_reason === 'max_tokens' || response.choices?.[0]?.finish_reason === 'length';
         output = anthropic ? tool?.input : typeof tool?.arguments === 'string' ? JSON.parse(tool.arguments) : tool?.arguments;
       } catch (e) {
+        if (/api.?key/i.test(e.message)) throw e;
+        if (!simple && [400,422,500].includes(e.status) && !/tool.?choice/i.test(e.message)) {
+          simple = true;
+          schema = outline(schema);
+          attempt--;
+          continue;
+        }
         if (forced && [400,422].includes(e.status)) {
           // Not every model accepts a forced tool. This does not use up the correction.
           forced = false;

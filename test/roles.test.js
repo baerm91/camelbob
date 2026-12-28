@@ -120,7 +120,35 @@ test('Dauerhafte Ablehnung endet nach begrenzten Versuchen',async t=>{
   let calls = 0;
   t.mock.method(globalThis,'fetch',async()=>{calls++;return Response.json({},{status:400});});
   await assert.rejects(run(async()=>({ok:true})),/HTTP 400/);
-  assert.equal(calls,2);
+  assert.equal(calls,3);
+});
+
+test('Lehnt ein Anbieter das ausführliche Schema ab, genügt der Aufbau ohne Grenzwerte',async t=>{
+  const schemas = [];
+  t.mock.method(globalThis,'fetch',async(_url,{body})=>{
+    const {tools,tool_choice} = JSON.parse(body);
+    assert.ok(tool_choice);
+    schemas.push(tools[0].function.parameters);
+    return /maxItems|pattern|additionalProperties|minLength|minimum/.test(JSON.stringify(schemas.at(-1))) ?
+      Response.json([{error:{message:'The specified schema produces a constraint that has too many states for serving.'}}],{status:400}) : submit(fixture.map);
+  });
+  const saved = [];
+  await generate({stage:'map',guides:{schemas:WORLD_SCHEMAS},context:{},config:configFor('map',main,{},urlFor),
+    signal:new AbortController().signal,usage(){},commit:async data=>{saved.push(data);return {ok:true,result:data};}});
+  assert.deepEqual(saved,[fixture.map]);
+  assert.equal(schemas.length,2);
+  const {features} = schemas[1].properties;
+  assert.deepEqual(schemas[1].required,WORLD_SCHEMAS.map.required);
+  assert.equal(features.items.properties.points.items.items.type,'number');
+  assert.deepEqual(features.items.properties.shape.enum,['point','line','polygon']);
+});
+
+test('Der Grund des Anbieters wird angezeigt, Schlüssel nie. Ein falscher Schlüssel löst keine Wiederholung aus',async t=>{
+  let calls = 0;
+  const {apiKey} = configFor('summary',main,{},urlFor);
+  t.mock.method(globalThis,'fetch',async()=>{calls++;return Response.json([{error:{message:`API key ${apiKey} AIzaSyGeheim123 not valid`}}],{status:400});});
+  await assert.rejects(run(async()=>({ok:true})),e=>/HTTP 400\. API key … … not valid/.test(e.message) && !e.message.includes(apiKey));
+  assert.equal(calls,1);
 });
 
 test('Modelle mit Werkzeugen nur ohne Denkphase werden einmalig umgestellt',async t=>{
