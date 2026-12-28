@@ -1,3 +1,4 @@
+import { configuredStore } from './postgresStore.js';
 import { syncWorldHeroes } from './world.js';
 import { createHash } from 'node:crypto';
 import { get, put, head, BlobPreconditionFailedError } from '@vercel/blob';
@@ -5,6 +6,10 @@ import { GameEngine } from './gameEngine.js';
 import { getCache } from '@vercel/functions';
 
 export function blobStorage(key) {
+  return configuredStore(rawBlobStorage(key));
+}
+
+function rawBlobStorage(key) {
   return {
     key,
     async archive(value) {
@@ -249,7 +254,9 @@ export class CloudGame extends GameEngine {
         if (!draft.activityLog.length && !draft.players.size) next.events = [];
         try {
           await archiveSlots(this.store, this.data, next);
-          const etag = await this.store.write(next, this.etag);
+          const checkpoint = draft.round % 10 === 0 && draft.round > this.round &&
+            next.active === this.data.active && events.some(e => e.type === 'narration');
+          const etag = await this.store.write(next, this.etag, checkpoint);
           this.install({etag, data:next});
           this.emit('committed',events,next);
           return result;
