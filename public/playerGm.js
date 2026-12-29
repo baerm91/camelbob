@@ -98,6 +98,18 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
   let spec = null; // { prompt, tools }
   let running = false;
   let paused = false;
+  let phase = 'idle';
+  let pulse;
+  function announce(code) {
+    phase = code;
+    clearInterval(pulse);
+    const send = () => {
+      if (active && leaseId && socket.connected)
+        socket.emit('gm:activity', {leaseId,code});
+    };
+    send();
+    if (active && code !== 'idle') pulse = setInterval(send, 20000);
+  }
   let queuedReason = null;
   let autoTimer = null;
   let abortCtrl = null;
@@ -552,6 +564,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
   }
 
   function deactivateLocal(message, isError = false) {
+    announce('idle');
     active = false;
     running = false;
     paused = false;
@@ -645,6 +658,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
   stopBtn.addEventListener('click', () => releaseHost());
   pauseBtn.addEventListener('click', () => {
     paused = !paused;
+    if (!running) announce(paused ? 'paused' : 'idle');
     renderStatus();
     if (!paused && autoRunEl.checked) maybeAutoTrigger();
   });
@@ -673,6 +687,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
   async function drawScene(execute, signal, count) {
     const {scene, narrationId, party} = gameState;
     drawing = true;
+    announce('art');
     renderStatus();
     setFeedback('Illustrator arbeitet …');
     try {
@@ -814,6 +829,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
     if (name === 'expand_map') return turn.workflow.expand(args);
     if (name === 'narrate' && turn.sceneFailures >= 2)
       throw new Error('Szene noch nicht veröffentlicht. ' + turn.sceneError);
+    if (name === 'narrate') announce('scene');
     const payload = { leaseId, name, args, skipWaiting: turn.skipWaiting };
     const transactional = name === 'prepare_world' || name === 'narrate';
     if (transactional) {
@@ -865,6 +881,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
 
     const turn = { skipWaiting, narrated: false, waiting: '', openQuestions: 0, answered: 0, requests: 0, sent: 0, cached: 0, received: 0 };
     running = true;
+    announce('load');
     queuedReason = null;
     abortCtrl = new AbortController();
     renderStatus();
@@ -896,7 +913,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
         roles.usage(role,used.sent+used.received,1);
       };
       turn.workflow = window.CamelbobRoles.workflow({ui:roles,state:s,guides:spec.guides,signal,
-        usage:count,execute,feedback:setFeedback});
+        usage:count,execute,feedback:setFeedback,activity:announce});
       if (reason === 'illustrate') return await drawScene(execute, signal, count);
       if (reason === 'prepare') {
         await turn.workflow.prepare(true);
@@ -953,6 +970,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
         }));
         const messages = [{ role: 'user', content: userText }];
         for (let step = 0; step < 8; step++) {
+          announce(task === 'question' ? 'work' : 'turn');
           const data = await callAnthropicFormat({
             url,
             apiKey,
@@ -1002,6 +1020,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
           { role: 'user', content: userText }
         ];
         for (let step = 0; step < 8; step++) {
+          announce(task === 'question' ? 'work' : 'turn');
           const data = await callOpenAiFormat({
             url,
             providerId,
@@ -1063,6 +1082,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
         maybeAutoTrigger();
       }
       if (turn.art && roles.illustrate()) {
+        announce('art');
         setFeedback('Szene veröffentlicht. Illustrator arbeitet …');
         try {
           const imageBase64 = await window.CamelbobRoles.illustrate({
@@ -1087,6 +1107,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
       showUsage(turn);
       abortCtrl = null;
       running = false;
+      announce(paused ? 'paused' : 'idle');
       awake?.release().catch(() => {});
       renderStatus();
       if (queuedReason && active && !paused && autoRunEl.checked) {
@@ -1247,6 +1268,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
 
   function update(game) {
     gameState = game;
+    if (!seated && active && socket.connected) announce(phase);
     seated = Boolean(socket.connected && game?.player?.id);
     if (active && game?.gmHost && game.gmHost.playerId !== game.player?.id) {
       deactivateLocal(`${game.gmHost.name} hat die Spielleitung übernommen.`, false);

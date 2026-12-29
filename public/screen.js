@@ -1989,6 +1989,7 @@
     const socket = window.io(window.adventure.namespace,{transports:['websocket'],auth:{worldCache:true}});
 
     atlas.connect(socket);
+    const renderPartyBar = window.createPartyBar(socket);
     socket.on('connect', () => {
       el.connectionDot.className = 'connection-dot connected';
       el.connectionDot.title = 'Verbunden';
@@ -2007,6 +2008,7 @@
 
     socket.on('state:public', (state) => {
       renderState(state);
+      renderPartyBar(state);
     });
 
     socket.on('event:narration', (entry) => {

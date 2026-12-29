@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="/bestiary.css" />
   <link rel="stylesheet" href="/dice.css" />
   <link rel="stylesheet" href="/world.css" />
+  <link rel="stylesheet" href="/partyBar.css">
 </head>
 <body data-mood="tavern" data-status="lobby">
   <!-- Atmospheric Mood Layers -->
@@ -110,6 +111,8 @@
         <span>🛠️</span><span>Test-GM</span>
       </button>
     </div>
+
+    <section class="party-strip" hidden aria-label="Rundenübersicht"><output></output><ul aria-label="Helden und Zugstatus"></ul></section>
   </header>
 
   <!-- Main Workspace -->
@@ -746,6 +749,7 @@
   <script src="/chat.js"></script>
   <script src="/worldMap.js"></script>
   <script src="/world.js"></script>
+  <script src="/partyBar.js"></script>
   <script src="/screen.js"></script>
 </body>
 </html>

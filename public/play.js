@@ -974,6 +974,7 @@
     switchTab('action');
     $('scene-card').scrollIntoView({block:'start'});
   });
+  const renderPartyBar = window.createPartyBar(socket);
   const playerGm = window.createPlayerGm(socket, showToast);
   const atlas = window.createAtlas({socket,
     preview: $('scene-map'),
@@ -1033,6 +1034,7 @@
     renderHeader();
     renderActionTab();
     renderPartyStatus();
+    renderPartyBar(state.gameState);
     renderHeroTab();
     renderWhispersTab();
     if (state.shopModal.open) renderShopModalItems();

@@ -270,6 +270,7 @@ export class CloudGame extends GameEngine {
 
   async poll() {
     // Read a small regional revision signal, not the whole game on each tick.
+    this.emit('poll_activity');
     let revision;
     try { revision = await getCache().get(this.store.key); } catch {}
     if (revision > this.data.revision || Date.now() - (this.checked || 0) > (revision == null ? 8000 : 60000)) {

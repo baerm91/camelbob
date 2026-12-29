@@ -1,3 +1,4 @@
+import { getCache } from '@vercel/functions';
 import { publishArt, publishSceneArt } from './art.js';
 import { WORLD_GUIDE, MAP_GUIDE, ACTION_GUIDE, WORLD_SCHEMAS } from './world.js';
 const guides = {world:WORLD_GUIDE,map:MAP_GUIDE,actions:ACTION_GUIDE,schemas:WORLD_SCHEMAS};
@@ -574,7 +575,39 @@ export function installPlayerGm(io, engine, cloud, customVaultStore) {
     }
   });
 
+  // Ephemeral, public phase codes only. No prompts, tool arguments or game writes.
+  const codes = new Set(['idle','load','world','map','art','summary','work','turn','scene','paused']);
+  const cacheKey = 'activity:' + engine.store?.key;
+  let latest, writes = Promise.resolve(), reading = false;
+  function deliver(event, target = io) {
+    if (!event || event.until <= Date.now() || event.playerId !== getHost(engine)?.playerId) return;
+    if (target === io) {
+      if (latest && latest.at >= event.at) return;
+      latest = event;
+    }
+    target.emit('gm:activity', event.code === 'idle' ? null : event);
+  }
+  // Other server instances follow the existing room timer, only with a remote host.
+  if (cloud) engine.on('poll_activity', async () => {
+    const host = getHost(engine);
+    if (!host?.playerId || reading || !engine.players.get(host.playerId)?.connected) return;
+    if ([...io.sockets.values()].some(s => s.data.gmLeaseId === host.leaseId && host.leaseId)) return;
+    reading = true;
+    try { deliver(await getCache().get(cacheKey)); } catch { /* status expires locally */ }
+    finally { reading = false; }
+  });
+
   return function bindPlayerGm(socket) {
+    deliver(latest, socket);
+    socket.on('gm:activity', payload => {
+      const playerId = socket.data.playerId;
+      if (!codes.has(payload?.code) || !verifyHost(engine,playerId,payload.leaseId)) return;
+      const at = Math.max(Date.now(), (latest?.at || 0)+1);
+      const event = {playerId,code:payload.code,at,until:at+50000};
+      deliver(event);
+      if (cloud) writes = writes.then(()=>getCache().set(cacheKey,event,{ttl:55})).catch(()=>{});
+    });
+
     socket.on('gm:claim', async (payload = {}, ack) => {
       const done = typeof ack === 'function' ? ack : () => {};
       const playerId = socket.data.playerId;

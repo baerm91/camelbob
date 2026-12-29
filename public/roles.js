@@ -353,7 +353,7 @@ globalThis.CamelbobRoles = (() => {
     throw new Error(names[role] + ' konnte den Abschnitt nicht speichern. ' + correction.split('erneut. ')[1]);
   }
 
-  function workflow({ui,state,guides,signal,usage,execute,feedback}) {
+  function workflow({ui,state,guides,signal,usage,execute,feedback,activity}) {
     const {campaign,recap,recentScenes,legacyNotes,openQuests} = state;
     const background = {campaign,recap,recentScenes,legacyNotes,openQuests};
     const settings = ui.settings();
@@ -370,6 +370,7 @@ globalThis.CamelbobRoles = (() => {
     }
     async function step(stage,context) {
       const role = stage === 'expansion' ? 'map' : stage;
+      activity?.(role);
       feedback(names[role] + ' arbeitet …');
       const config = ui.config(role);
       return generate({stage,guides,context,config,signal,usage:u=>usage(role,u),commit:data=>{
