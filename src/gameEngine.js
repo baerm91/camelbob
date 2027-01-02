@@ -1,3 +1,4 @@
+import {appearance,gallery} from './appearance.js';
 import { prepareWorld, applyWorld, worldView, worldContext, restoreWorld, syncWorldHeroes } from './world.js';
 import { EventEmitter } from 'events';
 import crypto from 'crypto';
@@ -187,6 +188,7 @@ export class GameEngine extends EventEmitter {
   }
 
   _initEmptyState() {
+    this.visuals = undefined;
     this._restoreWorld({worldRevision: crypto.randomUUID()});
     this.campaign = {
       title: 'Chroniken der Taverne',
@@ -248,6 +250,7 @@ export class GameEngine extends EventEmitter {
   _buildSavePayload() {
     return {
       version: 4,
+      ...(this.visuals ? {visuals:this.visuals} : {}),
       world: this.world,
       worldRevision: this.worldRevision,
       worldRequests: this.worldRequests,
@@ -447,6 +450,7 @@ export class GameEngine extends EventEmitter {
         };
       }
       if (Array.isArray(data.chronicle)) this.chronicle = data.chronicle.slice(-100);
+      this.visuals = data.visuals;
       this.historyPages = data.historyPages || [];
       if (Array.isArray(data.narrationHistory)) this.narrationHistory = data.narrationHistory;
       this.bestiary = data.bestiary || [];
@@ -587,6 +591,7 @@ export class GameEngine extends EventEmitter {
     const resumeHashes = this.resumeHashes;
     const preservedPlayers = keepHeroes ? Array.from(this.players.values()) : [];
     const preservedBestiary = this.bestiary;
+    const preservedVisuals = this.visuals;
     const preservedBook = this.book;
     const preservedChronicle = keepHeroes ? [...this.chronicle] : [];
     this._initEmptyState();
@@ -595,6 +600,7 @@ export class GameEngine extends EventEmitter {
       this.resumeHashes = resumeHashes;
       this.chronicle = preservedChronicle;
       this.bestiary = preservedBestiary;
+      this.visuals = preservedVisuals;
       this.book = preservedBook;
       for (const p of preservedPlayers) {
         p.hp = p.maxHp;
@@ -2352,7 +2358,11 @@ export class GameEngine extends EventEmitter {
       narrationId:this.narrationHistory.at(-1)?.id,
       recapVersion:this.narrationHistory.at(-1)?.recapVersion || 0,
       previousScenes:Math.max(0, this.narrationHistory.length - 1) + this.historyPages.length * 20,
+      visuals:this.visuals,
+      gallery:gallery(this),
       party: Array.from(this.players.values()).map((o) => ({
+        appearance:appearance(o),
+        ...(this.getGmHostInfo()?.playerId===playerId && o.appearance ? {look:o.appearance} : {}),
         id: o.id,
         name: o.name,
         raceName: o.raceName,

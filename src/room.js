@@ -1,3 +1,4 @@
+import {bindLooks} from './appearance.js';
 import { atlasSnapshot, viewport } from './world/viewport.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { installPush } from './push.js';
@@ -104,6 +105,7 @@ export function serveRoom({ io, engine, cloud, guards, privateRoom, isPinValid, 
       catch { ack({error:'Verlauf konnte nicht geladen werden.'}); }
     });
     bindPush(socket,onPlayer);
+    bindLooks(socket,engine);
     bindPlayerGm(socket);
 
     onPlayer('player:join', (engine, payload, cb) => {

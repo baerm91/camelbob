@@ -685,7 +685,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
 
   // Only what everyone at the table can see goes to the image provider.
   async function drawScene(execute, signal, count) {
-    const {scene, narrationId, party} = gameState;
+    const {scene, narrationId} = gameState;
     drawing = true;
     announce('art');
     renderStatus();
@@ -693,7 +693,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
     try {
       const imageBase64 = await window.CamelbobRoles.illustrate({
         config: roles.config('art'), scene, signal, usage: u => count('art', u),
-        heroes: party.map(({name, raceName, className}) => ({name, raceName, className}))
+        ...window.CamelbobRoles.sceneCast(gameState,scene)
       });
       const result = await execute('attach_artwork', {narrationId, imageBase64});
       if (!result?.ok) throw new Error(result?.error || 'Bild konnte nicht gespeichert werden.');
@@ -1086,7 +1086,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
         setFeedback('Szene veröffentlicht. Illustrator arbeitet …');
         try {
           const imageBase64 = await window.CamelbobRoles.illustrate({
-            config:roles.config('art'),scene:turn.art.scene,signal,usage:u=>count('art',u)
+            config:roles.config('art'),scene:turn.art.scene,...window.CamelbobRoles.sceneCast(gameState,turn.art.scene),signal,usage:u=>count('art',u)
           });
           const result = await execute('attach_artwork',{artId:turn.art.artId,imageBase64,mimeType:'image/jpeg'});
           if (!result?.ok) throw new Error(result?.error || 'Bild konnte nicht gespeichert werden.');
@@ -1299,5 +1299,15 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
 
   initForm();
 
-  return { update, stop, onOpen };
+  async function portrait(method,data) {
+    if (!active) throw Error('Dafür muss die Spielleitung aktiv sein.');
+    const role=method==='describe'?'gm':'art';
+    if (role==='art' && !roles.illustrate()) throw Error('Bitte zuerst einen Illustrator wählen.');
+    return window.CamelbobRoles[method]({...data,config:roles.config(role),usage:u=>{
+      const totals={sent:0,received:0,requests:0,cached:0};
+      addUsage(totals,u);
+      roles.usage(role,totals.sent+totals.received,1);
+    }});
+  }
+  return { update, stop, onOpen, portrait, lookLease:()=>active ? leaseId : null };
 };

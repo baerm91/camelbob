@@ -976,6 +976,7 @@
   });
   const renderPartyBar = window.createPartyBar(socket);
   const playerGm = window.createPlayerGm(socket, showToast);
+  window.installAppearance(socket,playerGm,()=>state.gameState);
   const atlas = window.createAtlas({socket,
     preview: $('scene-map'),
     journal: $('tab-journal'),

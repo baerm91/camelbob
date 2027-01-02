@@ -110,6 +110,7 @@ export class CloudGame extends GameEngine {
     if (saved.archive) throw new Error('Aktiver Spielstand wurde nicht geladen.');
     const { players, version, savedAt, ...fields } = saved;
     this.historyPages = [];
+    this.visuals = undefined;
     this.chat = [];
     this.bestiary = [];
     this.book = [];

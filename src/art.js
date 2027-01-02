@@ -25,7 +25,7 @@ async function fromChatGPT(file) {
   return Buffer.concat(chunks);
 }
 
-async function upload(engine, source) {
+export async function upload(engine, source) {
   const bytes = Buffer.isBuffer(source) ? source : await fromChatGPT(source);
   const ext = bytes.subarray(0,8).toString('hex') === '89504e470d0a1a0a' ? 'png'
     : bytes.subarray(0,3).toString('hex') === 'ffd8ff' ? 'jpg'
