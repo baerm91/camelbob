@@ -1300,7 +1300,9 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
   initForm();
 
   async function portrait(method,data) {
-    if (!active) throw Error('Dafür muss die Spielleitung aktiv sein.');
+    if (method==='describe' && (!mainConfig().model || (!mainConfig().apiKey && mainConfig().providerId!=='custom')))
+      throw Error('Unter „Leitung“ ein bildfähiges Modell mit eigenem Schlüssel wählen oder die Spielleitung um die Beschreibung bitten.');
+    if (method!=='describe' && !active) throw Error('Dafür muss die Spielleitung aktiv sein.');
     const role=method==='describe'?'gm':'art';
     if (role==='art' && !roles.illustrate()) throw Error('Bitte zuerst einen Illustrator wählen.');
     return window.CamelbobRoles[method]({...data,config:roles.config(role),usage:u=>{

@@ -1338,6 +1338,15 @@
       els.heroShopBtnText.textContent = `${state.gameState.shop.name || 'Händler'} besuchen (🪙 ${player.gold ?? 0})`;
     }
 
+    const portrait=$('hero-portrait'), description=$('hero-description');
+    const look=player.appearance || {};
+    const url=/^\/api\/art\/[a-f0-9]{64}\.(jpg|webp|png)$/.test(look.image) ? look.image : '';
+    if (!url) portrait.removeAttribute('src');
+    else if (portrait.getAttribute('src')!==url) portrait.src=url;
+    portrait.hidden=!url;
+    portrait.alt='Charakterbild von '+player.name;
+    description.textContent=look.description || '';
+    description.hidden=!look.description;
     els.heroBigIcon.textContent = player.icon || '⚔️';
     els.heroFullName.textContent = player.name || 'Held';
     els.heroLevelBadge.textContent = `Stufe ${player.level || 1}`;

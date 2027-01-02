@@ -11,25 +11,32 @@ window.installAppearance = (socket,gm,state) => {
       <div data-suggest hidden><small>Aus dem Verlauf vorgeschlagen · bitte die Zuordnung prüfen</small><div></div></div>
       <div data-preview><canvas aria-label="Bildvorschau"></canvas></div>
       <div data-crop>
-        <label>Format<select aria-label="Ausschnitt" data-ratio><option value="0">Original</option><option value="1">Quadrat</option><option value="0.6">Hochformat</option></select></label>
-        <label>Zoom<input type="range" min="1" max="8" value="1" step=".05"></label>
-        <label>Horizontal<input type="range" min="0" max="100" value="50"></label>
-        <label>Vertikal<input type="range" min="0" max="100" value="50"></label>
+        <small>Zieh ein Rechteck um die Figur. Du kannst es verschieben oder an den Ecken anpassen.</small>
+        <button class="btn-chip-inline" data-reset>Ganzes Bild</button>
         <button class="btn-chip-inline" data-remove>Vorlage entfernen</button>
       </div>
       <details><summary>Szene oder eigenes Bild wählen</summary>
-        <small>Zuerst erscheinen Szenen, in denen der Name vorkommt. Bitte die Figur im Bild prüfen und mit dem Zoom freistellen.</small>
+        <small>Zuerst erscheinen Szenen, in denen der Name vorkommt. Bitte die Figur im Bild prüfen und den Ausschnitt markieren.</small>
         <div data-gallery></div>
         <button data-more class="btn-chip-inline">Ältere Szenen laden</button>
         <input aria-label="Eigenes Bild" type="file" accept="image/jpeg,image/png,image/webp">
       </details>
       <details data-history><summary>Frühere Fassungen</summary><div></div></details>
-      <div data-fields></div>
+      <section data-description>
+        <label>Beschreibung<textarea rows="4" maxlength="700" placeholder="So sieht die Figur aus …"></textarea></label>
+        <button data-read class="btn-secondary">Beschreibung aus Bild erstellen</button>
+        <small>Der markierte Ausschnitt oder das ganze Bild geht an das hier unter „Leitung“ gewählte KI-Modell. Der Aufruf kann Kosten verursachen.</small>
+        <div data-result hidden>
+          <strong>Vorschlag</strong><div data-text></div>
+          <button data-apply class="btn-secondary">Beschreibung übernehmen</button>
+          <button data-dismiss class="btn-chip-inline">Verwerfen</button>
+        </div>
+      </section>
+      <details><summary>Einzelne Merkmale und Veränderungen</summary><div data-fields></div></details>
       <label data-style>Bildstil des Abenteuers<textarea maxlength="240" rows="2" placeholder="Malerische Fantasy, natürliche Farben, dramatisches Licht"></textarea></label>
       <small>Gespeicherte Merkmale, Vorlagen und angelegte Ausrüstung sind für die Runde und den Illustrator sichtbar.</small>
       <div data-ai>
-        <small>Analyse sendet die Vorschau an das Modell der Leitung. Der Charakterbogen nutzt den Illustrator. Beide Aufrufe können Kosten verursachen.</small>
-        <button data-read class="btn-secondary">Leere Felder aus Bild ergänzen</button>
+        <small>Der Illustrator nutzt den Bildausschnitt und die Beschreibung. Der Aufruf kann Kosten verursachen.</small>
         <button data-generate class="btn-secondary">Charakterbogen erzeugen</button>
       </div>
       <button data-save class="btn-primary">Erscheinungsbild speichern</button>
@@ -47,40 +54,111 @@ window.installAppearance = (socket,gm,state) => {
     field.append(input);
     el('[data-fields]').append(field);
   }
-  const who=el('select'), name=el('input'), style=el('textarea'), status=el('p');
-  const canvas=el('canvas'), [zoom,x,y]=dialog.querySelectorAll('[type=range]');
+  const who=el('select'), name=el('input'), style=el('[data-style] textarea'), status=el('p');
+  const canvas=el('canvas');
+  inputs.description=el('[data-description] textarea');
   let game,people,person,profile,source,dirty,lease,before,controller;
   const values=()=>Object.fromEntries(Object.entries(inputs).map(([k,i])=>[k,i.value]));
   const valid=url=>/^\/api\/art\/[a-f0-9]{64}\.(jpg|webp|png)$/.test(url);
+  // Keep the original bitmap until save. The selection is in source pixels,
+  // independent of the screen width, orientation and device pixel ratio.
+  let rect, drag;
+  const reset=el('[data-reset]');
   function paint() {
     if (source) el('[data-suggest]').hidden=true;
     el('[data-preview]').hidden=el('[data-crop]').hidden=!source;
     el('[data-read]').disabled=!source;
+    reset.disabled=!rect;
     if (!source) return;
-    const w=source.width,h=source.height;
-    const ratio=Number(el('[data-ratio]').value) || w/h;
-    const cw=Math.min(w,h*ratio)/zoom.value;
-    const ch=cw/ratio;
-    const scale=Math.min(1,1100/Math.max(cw,ch));
-    canvas.width=Math.max(1,Math.round(cw*scale));
-    canvas.height=Math.max(1,Math.round(ch*scale));
-    canvas.getContext('2d').drawImage(source,(w-cw)*x.value/100,(h-ch)*y.value/100,cw,ch,0,0,canvas.width,canvas.height);
+    const ctx=canvas.getContext('2d');
+    ctx.drawImage(source,0,0,canvas.width,canvas.height);
+    if (!rect) return;
+    const sx=canvas.width/source.width,sy=canvas.height/source.height;
+    const x=rect.x*sx,y=rect.y*sy,w=rect.w*sx,h=rect.h*sy;
+    ctx.fillStyle='rgba(4,8,17,.66)';
+    ctx.beginPath();
+    ctx.rect(0,0,canvas.width,canvas.height);
+    ctx.rect(x,y,w,h);
+    ctx.fill('evenodd');
+    const unit=canvas.width/(canvas.clientWidth || canvas.width);
+    ctx.lineWidth=2*unit;
+    ctx.strokeStyle='#ffdc85';
+    ctx.strokeRect(x,y,w,h);
+    ctx.fillStyle='white';
+    for (const a of [x,x+w]) for (const b of [y,y+h]) ctx.fillRect(a-4*unit,b-4*unit,8*unit,8*unit);
   }
+  function point(e) {
+    const b=canvas.getBoundingClientRect();
+    const clamp=n=>Math.max(0,Math.min(1,n));
+    return {x:Math.round(clamp((e.clientX-b.left)/b.width)*source.width),
+      y:Math.round(clamp((e.clientY-b.top)/b.height)*source.height)};
+  }
+  canvas.onpointerdown=e=>{
+    if (!source || drag || e.button!==0 || el('fieldset').disabled) return;
+    const p=point(e);
+    el('[data-result]').hidden=true;
+    drag={id:e.pointerId,start:p,old:rect};
+    if (rect) {
+      const {x,y,w,h}=rect;
+      const b=canvas.getBoundingClientRect();
+      const nearX=Math.min(Math.abs(p.x-x),Math.abs(p.x-x-w))*b.width/source.width<15;
+      const nearY=Math.min(Math.abs(p.y-y),Math.abs(p.y-y-h))*b.height/source.height<15;
+      if (nearX && nearY) drag.start={x:p.x<x+w/2?x+w:x,y:p.y<y+h/2?y+h:y};
+      else if (p.x>=x && p.x<=x+w && p.y>=y && p.y<=y+h) drag.move=true;
+    }
+    canvas.setPointerCapture(e.pointerId);
+  };
+  canvas.onpointermove=e=>{
+    if (!drag || drag.id!==e.pointerId) return;
+    const p=point(e),dx=p.x-drag.start.x,dy=p.y-drag.start.y;
+    if (drag.move) {
+      const {x,y,w,h}=drag.old;
+      rect={x:Math.max(0,Math.min(source.width-w,x+dx)),y:Math.max(0,Math.min(source.height-h,y+dy)),w,h};
+    } else {
+      rect={x:Math.min(p.x,drag.start.x),y:Math.min(p.y,drag.start.y),w:Math.abs(dx),h:Math.abs(dy)};
+    }
+    paint();
+  };
+  canvas.onpointerup=e=>{
+    if (!drag || drag.id!==e.pointerId) return;
+    canvas.onpointermove(e);
+    if (rect.w<8 || rect.h<8) rect=drag.old;
+    drag=null;
+    paint();
+  };
+  canvas.onpointercancel=canvas.onlostpointercapture=e=>{
+    if (!drag || e.pointerId!==drag.id) return;
+    rect=drag.old;
+    drag=null;
+    paint();
+  };
+  reset.onclick=()=>{el('[data-result]').hidden=true;rect=null;paint();};
   function jpeg() {
     if (!source) return;
+    const {x,y,w,h}=rect || {x:0,y:0,w:source.width,h:source.height};
+    const output=document.createElement('canvas');
+    const scale=Math.min(1,1100/Math.max(w,h));
+    output.width=Math.max(1,Math.round(w*scale));
+    output.height=Math.max(1,Math.round(h*scale));
+    output.getContext('2d').drawImage(source,x,y,w,h,0,0,output.width,output.height);
     for (const q of [.9,.75,.55,.35]) {
-      const data=canvas.toDataURL('image/jpeg',q).split(',')[1];
+      const data=output.toDataURL('image/jpeg',q).split(',')[1];
       if (data.length<=850000) return data;
     }
     throw Error('Bild zu groß. Bitte Ausschnitt verkleinern.');
   }
   function setImage(bitmap,changed=true) {
+    el('[data-result]').hidden=true;
     source?.close();
     source=bitmap;
     dirty=changed;
-    el('[data-ratio]').value='0';
-    zoom.value=1;
-    x.value=y.value=50;
+    drag=rect=null;
+    if (source) {
+      const scale=Math.min(1,1400/Math.max(source.width,source.height));
+      canvas.width=Math.max(1,Math.round(source.width*scale));
+      canvas.height=Math.max(1,Math.round(source.height*scale));
+      if (changed) dialog.scrollTop=0;
+    }
     paint();
   }
   async function load(url,changed=true) {
@@ -170,7 +248,6 @@ window.installAppearance = (socket,gm,state) => {
   who.onchange=()=>run(choose);
   el('.modal-close-x').onclick=()=>dialog.close();
   dialog.onclose=()=>{controller.abort(); setImage(null,false);};
-  for (const range of [zoom,x,y,el('[data-ratio]')]) range.oninput=()=>{dirty=true;paint();};
   el('[data-remove]').onclick=()=>setImage(null);
   el('[type=file]').onchange=e=>run(async()=>{
     const file=e.target.files[0];
@@ -186,10 +263,19 @@ window.installAppearance = (socket,gm,state) => {
   }
   el('[data-read]').onclick=()=>run(async()=>{
     const fields=await gm.portrait('describe',{hero:hero(),jpeg:jpeg(),signal:controller.signal});
-    let count=0;
-    for (const [k,v] of Object.entries(fields)) if (!inputs[k].value.trim()) { inputs[k].value=v; count++; }
-    status.textContent=count ? count+' Vorschläge eingefügt. Bitte vor dem Speichern prüfen.' : 'Keine eindeutigen Ergänzungen.';
+    const text=fields.description || Object.values(fields).join('. ');
+    if (!text) throw Error('Keine Figur eindeutig erkannt. Bitte den Ausschnitt prüfen.');
+    el('[data-text]').textContent=text;
+    el('[data-result]').hidden=false;
+    el('[data-apply]').onclick=()=>{
+      inputs.description.value=text.slice(0,700);
+      for (const [k,v] of Object.entries(fields)) if (!inputs[k].value.trim()) inputs[k].value=v;
+      el('[data-result]').hidden=true;
+      status.textContent='Beschreibung übernommen. Zum Abschließen speichern.';
+    };
+    el('[data-result]').scrollIntoView({block:'nearest'});
   });
+  el('[data-dismiss]').onclick=()=>{el('[data-result]').hidden=true;};
   el('[data-generate]').onclick=()=>run(async()=>{
     const data=await gm.portrait('illustrate',{scene:{},heroes:[{...hero(),appearance:{...person.appearance,...values()}}],
       sheet:true,jpeg:jpeg(),style:style.value,signal:controller.signal});
@@ -201,7 +287,7 @@ window.installAppearance = (socket,gm,state) => {
     const result=await socket.timeout(30000).emitWithAck('player:appearance',{
       slot:game.activeSlot,id:person.id,name:hero().name,revision:profile.revision,...values(),
       ...(lease?{leaseId:lease,style:style.value,previousStyle:game.visuals?.style || ''}:{}),
-      keep:!dirty,jpeg:dirty?jpeg():undefined
+      keep:!dirty && !rect,jpeg:dirty || rect ? jpeg():undefined
     });
     if (!result?.ok) throw Error(result?.error || 'Speichern fehlgeschlagen.');
     dialog.close();

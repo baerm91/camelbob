@@ -4,9 +4,9 @@ import {upload} from './art.js';
 const art = /^\/api\/art\/[a-f0-9]{64}\.(jpg|webp|png)$/;
 const clean = (v, n=160) => typeof v === 'string' ? v.trim().slice(0,n) : '';
 export function appearance(p) {
-  const {face,body,hair,marks,outfit,changes,image} = p.appearance || {};
+  const {description,face,body,hair,marks,outfit,changes,image} = p.appearance || {};
   const {weapon,armor,trinket} = p.equipped || {};
-  return {face,body,hair,marks,outfit,changes,image,weapon,armor,trinket};
+  return {description,face,body,hair,marks,outfit,changes,image,weapon,armor,trinket};
 }
 
 export function gallery(game) {
@@ -38,7 +38,7 @@ function target(game,actor,input) {
 export function saveLook(game,actor,input,uploaded) {
   let person = target(game,actor,input);
   const prev = person?.appearance;
-  const fields = {};
+  const fields = {description:clean(input.description ?? prev?.description,700)};
   for (const k of ['face','body','hair','marks','outfit','changes']) fields[k]=clean(input[k]);
   const image = uploaded || (input.keep ? prev?.image : null);
   const history = [...(prev?.history || [])];

@@ -73,3 +73,27 @@ test('Reference is attached to Gemini, OpenRouter and OpenAI with assigned index
   assert.match(calls[3].body.prompt,/rot/);
   assert.doesNotMatch(calls[3].body.prompt,/"reference":1/);
 });
+
+test('Description stays on the sheet, in saved revisions and in the illustration context',()=>{
+  const {game,id,slot}=gameWithHero();
+  const description='Sie trägt einen grünen Mantel. '+ 'Ein goldener Faden säumt den Kragen. '.repeat(5).trim();
+  saveLook(game,id,{id,slot,description},image);
+  const state=game.getPlayerState(id);
+  assert.equal(state.player.appearance.description,description);
+  assert.equal(sceneCast(state,{}).heroes[0].appearance.description,description);
+  saveLook(game,id,{id,slot,keep:true,description:'Neu',revision:state.player.appearance.revision});
+  const look=game._buildSavePayload().players[0].appearance;
+  assert.equal(look.description,'Neu');
+  assert.equal(look.image,image);
+  assert.equal(look.history[0].description,description);
+});
+
+test('Image description includes a full paragraph and uses the selected JPEG',async t=>{
+  const description='Ein goldener Faden säumt den Kragen. '.repeat(7).trim();
+  t.mock.method(globalThis,'fetch',async(url,{body})=>{
+    const parts=JSON.parse(body).messages[0].content;
+    assert.equal(parts[1].image_url.url,'data:image/jpeg;base64,abc');
+    return Response.json({choices:[{message:{content:JSON.stringify({description,face:'rund'})}}]});
+  });
+  assert.deepEqual(await describe({config:{providerId:'openai'},jpeg:'abc',hero:{name:'Lina'},usage(){}}),{description,face:'rund'});
+});
