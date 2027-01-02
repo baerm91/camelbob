@@ -34,7 +34,7 @@ test('Confirmed references survive continuations, expire on full reset and rejec
 test('Unique room images, no external URLs or private context in cast',()=>{
   const {game,p,id,slot}=gameWithHero();
   game.narrationHistory=[{title:'Tor',imageUrl:image,description:'Lina geht.'},{imageUrl:image},{imageUrl:'https://example.invalid/a'}];
-  assert.deepEqual(gallery(game),[{title:'Tor',image,cast:[id]}]);
+  assert.deepEqual(gallery(game),[{title:'Tor',image}]);
   p.equipped.weapon='Axt';
   saveLook(game,id,{id,slot,face:'Sommersprossen'},image);
   const state=game.getPlayerState(id);
@@ -96,4 +96,28 @@ test('Image description includes a full paragraph and uses the selected JPEG',as
     return Response.json({choices:[{message:{content:JSON.stringify({description,face:'rund'})}}]});
   });
   assert.deepEqual(await describe({config:{providerId:'openai'},jpeg:'abc',hero:{name:'Lina'},usage(){}}),{description,face:'rund'});
+});
+
+test('Gallery retains replaced images even when the hero was never named',()=>{
+  const {game,id}=gameWithHero();
+  const next='/api/art/'+'b'.repeat(64)+'.jpg';
+  const scene=game.narrate({title:'Tor',description:'Eine Gruppe bricht auf.',imageUrl:image});
+  game.illustrateScene(scene.id,next);
+  game.illustrateScene(scene.id,next);
+  assert.deepEqual(game.getPlayerState(id).gallery,[
+    {image,title:'Tor · frühere Fassung'},{image:next,title:'Tor'}
+  ]);
+  assert.deepEqual(game._buildSavePayload().narrationHistory[0].previousImages,[image]);
+});
+
+test('Archive cursor covers the older pages without repeating the recent scenes',async()=>{
+  const {game,id}=gameWithHero();
+  game.historyPages=['first'];
+  game.store={retrieve:async()=>Array.from({length:20},(_,i)=>({title:'Alt '+i,imageUrl:i===0?image:null}))};
+  game.narrate({title:'Heute'});
+  const before=game.getPlayerState(id).archivedScenes;
+  assert.equal(before,20);
+  const page=await game.historyPage(before);
+  assert.equal(page.before,0);
+  assert.equal(page.entries.at(-1).imageUrl,image);
 });

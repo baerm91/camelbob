@@ -3571,7 +3571,7 @@ dialog.looks::backdrop { background:#060912cf; }
 .looks summary::before { content:'＋ '; }
 .looks details[open] summary::before { content:'− '; }
 .looks :is(input,textarea,select) { width:100%; min-width:0; background:#101725; color:inherit; border:1px solid #49546a; border-radius:9px; font-size:16px; padding:9px; accent-color:#edc987; }
-.looks :is([data-gallery],[data-history] div) { display:flex; gap:8px; overflow-x:auto; }
+.looks [data-history] div { display:flex; gap:8px; overflow-x:auto; }
 .looks details button { flex:0 0 145px; white-space:normal; display:block; margin-bottom:8px; }
 .looks img { width:100%; border-radius:8px; display:block; object-fit:contain; max-height:34vh; }
 .looks img { height:86px; object-fit:cover; margin-bottom:6px; }
@@ -3586,5 +3586,8 @@ dialog.looks::backdrop { background:#060912cf; }
 .looks fieldset>button,.looks [data-ai] button { width:100%; margin-top:10px; }
 .looks p:not(:empty) { position:sticky; bottom:0; background:#192233; color:#f2d293; padding:10px; }
 .looks [hidden] { display:none !important; }
-.looks [data-suggest] button { width:100%; display:block; white-space:normal; }
-.looks [data-suggest] img { height:130px; object-fit:contain; }
+.looks [data-gallery] { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; max-height:43dvh; overflow-y:auto; }
+.looks [data-gallery] button { width:100%; min-width:0; margin:0; padding:6px; border-radius:10px; text-align:left; overflow-wrap:anywhere; line-height:1.35; }
+.looks [data-gallery] button[aria-pressed="true"] { border-color:#ffdc85; background:#59462b; }
+.looks [data-gallery] img { height:auto; aspect-ratio:3/2; object-fit:contain; background:#0c101b; }
+.looks [data-progress]:empty { display:none; }

@@ -11,12 +11,17 @@ export function appearance(p) {
 
 export function gallery(game) {
   const seen = new Set();
-  return [...game.narrationHistory,game.scene,...game.bestiary].flatMap(s=>{
-    if (!art.test(s.imageUrl) || seen.has(s.imageUrl)) return [];
-    seen.add(s.imageUrl);
-    return [{image:s.imageUrl,title:s.title || s.name,cast:[...game.players.values()]
-      .filter(p=>s.description?.includes(p.name)).map(p=>p.id)}];
-  });
+  const images=[];
+  function add(image,title) {
+    if (!art.test(image) || seen.has(image)) return;
+    seen.add(image);
+    images.push({image,title});
+  }
+  for (const s of [...game.bestiary,...game.narrationHistory,game.scene]) {
+    for (const url of s.previousImages || []) add(url,s.title+' · frühere Fassung');
+    add(s.imageUrl,s.title || s.name);
+  }
+  return images;
 }
 
 function target(game,actor,input) {

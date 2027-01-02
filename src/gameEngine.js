@@ -2064,6 +2064,10 @@ export class GameEngine extends EventEmitter {
   illustrateScene(narrationId, imageUrl) {
     const entry = this.assertCurrentScene(narrationId);
     if (this.scene.imageUrl !== imageUrl) {
+      // A replacement may be the only other depiction of a hero in this scene.
+      if (entry.imageUrl?.startsWith('/api/art/')) {
+        entry.previousImages = [...new Set([...(entry.previousImages || []),entry.imageUrl])];
+      }
       this.scene.artId = entry.artId = makeId('scene');
       this.scene.imageUrl = entry.imageUrl = imageUrl;
       this.emitState();
@@ -2360,6 +2364,7 @@ export class GameEngine extends EventEmitter {
       previousScenes:Math.max(0, this.narrationHistory.length - 1) + this.historyPages.length * 20,
       visuals:this.visuals,
       gallery:gallery(this),
+      archivedScenes:this.historyPages.length * 20,
       party: Array.from(this.players.values()).map((o) => ({
         appearance:appearance(o),
         ...(this.getGmHostInfo()?.playerId===playerId && o.appearance ? {look:o.appearance} : {}),

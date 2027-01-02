@@ -8,17 +8,16 @@ window.installAppearance = (socket,gm,state) => {
       <select aria-label="Figur"></select>
       <input maxlength="60" placeholder="Name von Figur, Tier oder Gegenstand" aria-label="Name">
       <small data-info></small>
-      <div data-suggest hidden><small>Aus dem Verlauf vorgeschlagen · bitte die Zuordnung prüfen</small><div></div></div>
       <div data-preview><canvas aria-label="Bildvorschau"></canvas></div>
       <div data-crop>
         <small>Zieh ein Rechteck um die Figur. Du kannst es verschieben oder an den Ecken anpassen.</small>
         <button class="btn-chip-inline" data-reset>Ganzes Bild</button>
         <button class="btn-chip-inline" data-remove>Vorlage entfernen</button>
       </div>
-      <details><summary>Szene oder eigenes Bild wählen</summary>
-        <small>Zuerst erscheinen Szenen, in denen der Name vorkommt. Bitte die Figur im Bild prüfen und den Ausschnitt markieren.</small>
+      <details data-scenes open><summary>Bilder aus dem Abenteuer <span data-count></span></summary>
+        <small>Wähle ein Bild, auf dem die Figur gut zu sehen ist. Du kannst jederzeit ein anderes ausprobieren.</small>
         <div data-gallery></div>
-        <button data-more class="btn-chip-inline">Ältere Szenen laden</button>
+        <small data-progress role="status"></small><button data-more hidden class="btn-chip-inline">Archiv erneut laden</button>
         <input aria-label="Eigenes Bild" type="file" accept="image/jpeg,image/png,image/webp">
       </details>
       <details data-history><summary>Frühere Fassungen</summary><div></div></details>
@@ -65,7 +64,6 @@ window.installAppearance = (socket,gm,state) => {
   let rect, drag;
   const reset=el('[data-reset]');
   function paint() {
-    if (source) el('[data-suggest]').hidden=true;
     el('[data-preview]').hidden=el('[data-crop]').hidden=!source;
     el('[data-read]').disabled=!source;
     reset.disabled=!rect;
@@ -149,6 +147,7 @@ window.installAppearance = (socket,gm,state) => {
   }
   function setImage(bitmap,changed=true) {
     el('[data-result]').hidden=true;
+    for (const btn of el('[data-gallery]').children) btn.removeAttribute('aria-pressed');
     source?.close();
     source=bitmap;
     dirty=changed;
@@ -205,30 +204,54 @@ window.installAppearance = (socket,gm,state) => {
       if (old.image) await load(old.image); else setImage(null);
       fill(old);
     });
-    before=undefined;
-    el('[data-more]').hidden=!game.previousScenes;
-    el('[data-gallery]').replaceChildren();
-    const priority=a=>Number(a.cast.includes(person.id));
-    for (const a of [...(game.gallery || [])].sort((a,b)=>priority(b)-priority(a)))
-      thumb(el('[data-gallery]'),a,()=>load(a.image));
-    const suggestion=game.gallery?.find(a=>a.cast.includes(person.id));
-    const box=el('[data-suggest]');
-    box.hidden=!!profile.image || !suggestion;
-    box.querySelector('div').replaceChildren();
-    if (!box.hidden) thumb(box.querySelector('div'),{...suggestion,title:suggestion.title+' · Ausschnitt wählen'},()=>load(suggestion.image));
     if (profile.image) return load(profile.image,false);
   }
-  el('[data-more]').onclick=()=>run(async()=>{
-    const page=await socket.timeout(15000).emitWithAck('player:history',{before});
-    if (page.error || page.activeSlot!==game.activeSlot) throw Error(page.error || 'Spielstand gewechselt.');
-    const seen=new Set([...el('[data-gallery]').querySelectorAll('img')].map(i=>i.getAttribute('src')));
-    for (const s of page.entries) if (valid(s.imageUrl) && !seen.has(s.imageUrl)) {
-      seen.add(s.imageUrl);
-      thumb(el('[data-gallery]'),{image:s.imageUrl,title:s.title},()=>load(s.imageUrl));
+
+  const grid=el('[data-gallery]'), progress=el('[data-progress]'), retry=el('[data-more]');
+  const seen=new Set();
+  function addImage(image,title) {
+    if (!valid(image) || seen.has(image)) return;
+    seen.add(image);
+    thumb(grid,{image,title},async()=>{
+      await load(image);
+      for (const btn of grid.children)
+        btn.setAttribute('aria-pressed',String(btn.querySelector('img').getAttribute('src')===image));
+    });
+    el('[data-count]').textContent='('+seen.size+')';
+  }
+  async function loadArchive() {
+    const session=controller;
+    retry.hidden=true;
+    try {
+      while (before>0) {
+        progress.textContent='Ältere Bilder werden geladen …';
+        const page=await socket.timeout(15000).emitWithAck('player:history',{before});
+        if (session.signal.aborted || session!==controller) return;
+        if (page.error || page.activeSlot!==game.activeSlot || !Number.isInteger(page.before) ||
+            page.before<0 || page.before>=before) throw Error('Archiv nicht verfügbar.');
+        for (const entry of page.entries) {
+          addImage(entry.imageUrl,entry.title);
+          for (const url of entry.previousImages || []) addImage(url,entry.title+' · frühere Fassung');
+        }
+        before=page.before;
+      }
+      progress.textContent=seen.size ? '' : 'Noch keine Szenenbilder in diesem Spielstand.';
+    } catch {
+      if (session.signal.aborted || session!==controller) return;
+      progress.textContent='Ein Teil der älteren Bilder fehlt noch.';
+      retry.hidden=false;
     }
-    before=page.before;
-    el('[data-more]').hidden=!before;
-  });
+  }
+  retry.onclick=loadArchive;
+  function showGallery() {
+    grid.replaceChildren();
+    seen.clear();
+    el('[data-count]').textContent='';
+    el('[data-scenes]').open=true;
+    for (const entry of [...(game.gallery || [])].reverse()) addImage(entry.image,entry.title);
+    before=game.archivedScenes || 0;
+    loadArchive();
+  }
   document.getElementById('looks-btn').onclick=()=>{
     game=state();
     if (!game?.player || el('fieldset').disabled) return;
@@ -242,6 +265,7 @@ window.installAppearance = (socket,gm,state) => {
     el('[data-ai]').hidden=el('[data-style]').hidden=!lease;
     style.value=game.visuals?.style || '';
     dialog.showModal();
+    showGallery();
     dialog.scrollTop=0;
     run(choose);
   };
