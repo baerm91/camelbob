@@ -325,6 +325,23 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
     feedbackEl.dataset.error = isError ? 'true' : 'false';
   }
 
+  function turnError(err) {
+    setFeedback(formatFetchError(err), true);
+    if (err?.status !== 402) return;
+    if (err.providerId === 'gemini') {
+      const link = document.createElement('a');
+      link.href = 'https://ai.studio/projects';
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = 'Google AI Studio öffnen';
+      feedbackEl.append(' ', link);
+    }
+    if (!feedbackEl.getClientRects().length || feedbackEl.getBoundingClientRect().bottom > innerHeight ||
+        feedbackEl.getBoundingClientRect().top < 0) {
+      toast?.({icon:'⚠️', title:'KI-Anfrage abgelehnt', message:err.message});
+    }
+  }
+
   function normalizeBaseUrl(raw) {
     return String(raw || '').trim().replace(/\/+$/, '');
   }
@@ -784,6 +801,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
       headers['X-Title'] = 'Camelbob';
     }
     const res = await window.CamelbobRoles.post(url, headers, { model, messages, tools, tool_choice: 'auto' }, signal);
+    if (res.status === 402) throw await window.CamelbobRoles.paymentError(providerId,res,apiKey);
     if (!res.ok) throw new Error(formatHttpError(res.status));
     return res.json();
   }
@@ -807,6 +825,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
         tools
       })
     });
+    if (res.status === 402) throw await window.CamelbobRoles.paymentError('anthropic',res,apiKey);
     if (!res.ok) throw new Error(formatHttpError(res.status));
     return res.json();
   }
@@ -1101,7 +1120,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
           : `Fertig (${when}) – keine Spieländerung.`) + warning, Boolean(warning)
       );
     } catch (err) {
-      setFeedback(formatFetchError(err), true);
+      turnError(err);
     } finally {
       roles.usage('gm',turn.sent + turn.received,turn.requests);
       showUsage(turn);

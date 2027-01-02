@@ -243,3 +243,19 @@ test('Illustrator nutzt nativen Gemini-Endpunkt für Nano Banana und behält Ima
   assert.equal(calls[1].headers.Authorization,'Bearer gem-key');
   assert.equal(calls[1].body.response_format,'b64_json');
 });
+
+test('Billing failures stop immediately and identify Gemini without echoing provider data', async t => {
+  const {paymentError} = globalThis.CamelbobRoles;
+  assert.doesNotMatch((await paymentError('custom')).message, /Gemini/);
+  const detail = await paymentError('gemini', Response.json({error:{message:'Key secret disabled'}}), 'secret');
+  assert.match(detail.message, /Key … disabled/);
+  const request = t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({error:{message:'Your prepayment credits are depleted. private-data'}}, {status:402}));
+  await assert.rejects(generate({
+    stage:'summary', guides:{schemas:WORLD_SCHEMAS}, context:{round:12},
+    config:{providerId:'gemini',url:'https://mock.invalid',model:'test',apiKey:'secret'},
+    signal:new AbortController().signal, usage(){}, commit(){assert.fail();}
+  }), err => err.status === 402 && err.providerId === 'gemini' &&
+    /Gemini.*402.*API-Guthaben/.test(err.message) && !err.message.includes('private-data'));
+  assert.equal(request.mock.callCount(),1);
+});

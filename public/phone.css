@@ -106,6 +106,7 @@
 .gm-usage {margin:0;font:12px/1.45 var(--font-sans);color:var(--text-secondary)}
 .gm-usage:empty {display:none}
 .gm-feedback[data-error="true"] {color:#ff9d92}
+.gm-feedback a {display:block;width:fit-content;padding:5px 0;color:var(--gold-bright);text-decoration:underline}
 .gm-saves-list {display:grid;gap:8px}
 .gm-saves-list p {margin:2px 0;font:13px var(--font-sans);color:var(--text-secondary)}
 .gm-save-row {display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 11px;border:1px solid var(--border-subtle);border-radius:10px;background:var(--bg-surface)}

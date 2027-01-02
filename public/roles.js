@@ -285,12 +285,24 @@ globalThis.CamelbobRoles = (() => {
     }
   }
 
+  async function paymentError(providerId, res, apiKey) {
+    const gemini = providerId === 'gemini';
+    const reason = gemini ? await refusal(res, apiKey) : '';
+    const message = gemini
+      ? 'Gemini (HTTP 402) · ' + (/prepayment credits are depleted/i.test(reason)
+        ? 'Google meldet aufgebrauchtes API-Guthaben. Prüfe, zu welchem Projekt dieser Schlüssel gehört.'
+        : reason || 'Prüfe das API-Guthaben des Projekts, zu dem dieser Schlüssel gehört.')
+      : 'Der KI-Anbieter hat die Anfrage abgelehnt (HTTP 402). Prüfe API-Guthaben und Ausgabenlimit.';
+    return Object.assign(new Error(message), {status:402, providerId});
+  }
+
   async function send(config,url,body,signal,usage,head=headers(config)) {
     const res = typeof FormData!=='undefined' && body instanceof FormData ?
       await fetch(url,{method:'POST',headers:head,redirect:'error',signal,body}) :
       await post(url,{...head,'Content-Type':'application/json'},body,signal);
     if (!res.ok) {
       usage();
+      if (res.status === 402) throw await paymentError(config.providerId,res,config.apiKey);
       const reason = await refusal(res,config.apiKey);
       throw Object.assign(new Error('Anbieter meldet HTTP ' + res.status + '. ' + (reason || 'Modell, Berechtigung und Endpunkt prüfen.')),{status:res.status});
     }
@@ -506,6 +518,6 @@ globalThis.CamelbobRoles = (() => {
     }
     throw new Error('Bild zu groß für die Übertragung.');
   }
-  return {post,deliver,panel,models,workflow,expandTool,illustrate,sceneCast,describe,configFor,generate};
+  return {post,paymentError,deliver,panel,models,workflow,expandTool,illustrate,sceneCast,describe,configFor,generate};
 })();
 
