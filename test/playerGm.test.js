@@ -419,7 +419,7 @@ test('Hero GM vault syncs across devices (E2EE and server-encrypted), isolates p
   const secretKey = 'sk-secret-test-key-12345';
   const plainSave = await pc.emitWithAck('gm:vault_save', {
     mode: 'plain',
-    data: { provider: 'gemini', model: 'gemini-2.5-flash', baseUrl: '', apiKey: secretKey, autoRun: true }
+    data: { provider: 'gemini', model: 'gemini-2.5-flash', effort: 'low', baseUrl: '', apiKey: secretKey, autoRun: true }
   });
   assert.equal(plainSave.ok, true);
   assert.equal(plainSave.mode, 'server');
@@ -432,6 +432,7 @@ test('Hero GM vault syncs across devices (E2EE and server-encrypted), isolates p
   assert.equal(loadedPlain.ok, true);
   assert.equal(loadedPlain.vault.mode, 'plain');
   assert.equal(loadedPlain.vault.data.apiKey, secretKey);
+  assert.equal(loadedPlain.vault.data.effort, 'low');
   assert.equal(loadedPlain.vault.data.provider, 'gemini');
   assert.equal(loadedPlain.vault.data.model, 'gemini-2.5-flash');
   assert.equal((await other.emitWithAck('gm:vault_load', {})).vault, null);

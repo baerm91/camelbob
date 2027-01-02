@@ -11,5 +11,7 @@
 .gm-roles .role-meter {display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:6px 0;font:13px var(--font-sans);color:var(--text-secondary)}
 .gm-roles .role-meter span {font-variant-numeric:tabular-nums;color:var(--text-primary)}
 .gm-roles .gm-feedback[data-error="true"] {color:#fca5a5}
+#gm-effort-note, .gm-roles .gm-field small {color:var(--text-secondary); font-size:13px; line-height:1.4;}
+.gm-roles .gm-field small:empty {display:none;}
 .gm-roles select {min-width:0;text-overflow:ellipsis}
 .gm-config-card {grid-template-columns:minmax(0,1fr)}

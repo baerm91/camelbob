@@ -70,6 +70,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
   const providerEl = el('gm-provider');
   const baseUrlWrap = el('gm-baseurl-wrap');
   const baseUrlEl = el('gm-baseurl');
+  const effortEl = el('gm-effort');
   const modelEl = el('gm-model');
   const modelListEl = el('gm-model-list');
   const fetchModelsBtn = el('gm-fetch-models');
@@ -124,11 +125,11 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
   let vaultTimer = null;
 
   const mainConfig = () => ({
-    providerId:providerEl.value, model:modelEl.value.trim(), apiKey:apiKeyEl.value.trim(), base:baseUrlEl.value.trim()
+    providerId:providerEl.value, model:modelEl.value.trim(), effort:effortEl.value, apiKey:apiKeyEl.value.trim(), base:baseUrlEl.value.trim()
   });
-  const roles = window.CamelbobRoles.panel({
-    providers:PROVIDERS, main:mainConfig, urlFor:resolveChatUrl, modelsUrl:resolveModelsUrl, run:runGmTurn
-  });
+  let roles;
+  // A partial model ID or an expired provider catalogue must not erase a saved choice.
+  let preferredEffort = '';
   configCardEl.querySelector('.gm-privacy-box').append(' Die Leitung ist eine Vertrauensrolle. Dieser Browser und die gewählten KI-Anbieter verarbeiten auch geheime Weltinformationen.');
 
   function getHeroKey(playerId) {
@@ -186,6 +187,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
     const data = {
       provider: providerId,
       model: modelEl.value.trim(),
+      effort: preferredEffort,
       baseUrl: /[?#@]/.test(baseUrlEl.value) ? '' : baseUrlEl.value.trim(),
       apiKey,
       autoRun: autoRunEl.checked
@@ -227,6 +229,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
     const playerId = gameState?.player?.id;
     if (!socket.connected || !playerId || vaultLoading || vaultLoadedFor === playerId) return;
     vaultLoading = true;
+    const startedConfig = JSON.stringify(mainConfig());
     const startedValue = apiKeyEl.value;
     const startedConfigKey = getStoredKey();
     try {
@@ -248,14 +251,14 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
         data = reply.vault.data;
       }
       if (!data || typeof data !== 'object' || gameState?.player?.id !== playerId) return;
-      if (apiKeyEl.value !== startedValue || (startedValue.trim() && startedValue !== startedConfigKey)) return;
+      if (JSON.stringify(mainConfig()) !== startedConfig || (startedValue.trim() && startedValue !== startedConfigKey)) return;
       if (PROVIDERS[data.provider]) providerEl.value = data.provider;
       baseUrlEl.value = data.baseUrl || '';
       modelEl.value = currentModel(providerEl.value, data.model) || PROVIDERS[providerEl.value].defaultModel || '';
       autoRunEl.checked = data.autoRun !== false;
       rememberKeyEl.checked = true;
       apiKeyEl.value = data.apiKey || '';
-      applyProviderUi(false);
+      applyProviderUi(false, data.effort);
       persistKey(data.apiKey || '');
       saveConfig();
       renderStatus();
@@ -280,6 +283,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
     const cfg = {
       provider: providerEl.value,
       model: modelEl.value.trim(),
+      effort: preferredEffort,
       baseUrl: /[?#@]/.test(baseUrlEl.value) ? '' : baseUrlEl.value.trim(),
       rememberKey: rememberKeyEl.checked,
       autoRun: autoRunEl.checked
@@ -374,7 +378,12 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
     }
   }
 
-  function applyProviderUi(resetModel = false) {
+  function refreshEfforts() {
+    window.CamelbobRoles.effortOptions(effortEl,mainConfig(),preferredEffort);
+    roles.refreshEfforts();
+  }
+
+  function applyProviderUi(resetModel, effort) {
     const p = PROVIDERS[providerEl.value] || PROVIDERS.openai;
     baseUrlWrap.hidden = providerEl.value !== 'custom';
     fetchModelsBtn.hidden = false;
@@ -384,6 +393,8 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
     } else if (!modelEl.value.trim() && p.defaultModel) {
       modelEl.value = p.defaultModel;
     }
+    preferredEffort = effort || '';
+    refreshEfforts();
     populateModelSuggestions([]);
     saveConfig();
   }
@@ -403,7 +414,10 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
     rememberKeyEl.checked = cfg.rememberKey !== false;
     autoRunEl.checked = cfg.autoRun !== false;
     apiKeyEl.value = getStoredKey();
-    applyProviderUi(false);
+    roles = window.CamelbobRoles.panel({
+      providers:PROVIDERS, main:mainConfig, urlFor:resolveChatUrl, modelsUrl:resolveModelsUrl, run:runGmTurn, onModels:refreshEfforts
+    });
+    applyProviderUi(false, cfg.effort);
     renderStatus();
   }
 
@@ -502,15 +516,22 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
     scheduleVaultSync();
   });
   baseUrlEl.addEventListener('input', () => {
+    preferredEffort = '';
+    refreshEfforts();
+    populateModelSuggestions([]);
     apiKeyEl.value = '';
     persistKey('');
   });
   baseUrlEl.addEventListener('change', () => {
+    refreshEfforts();
     renderStatus();
     saveConfig();
     scheduleVaultSync();
   });
-  modelEl.addEventListener('change', () => {
+  modelEl.addEventListener('input', refreshEfforts);
+  for (const field of [modelEl, effortEl]) field.addEventListener('change', () => {
+    if (field === effortEl) preferredEffort = effortEl.value;
+    refreshEfforts();
     saveConfig();
     scheduleVaultSync();
   });
@@ -548,11 +569,16 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
     setFeedback('Lade verfügbare Modelle …');
     try {
       const ids = await window.CamelbobRoles.models(mainConfig(),url);
+      if (providerEl.value !== providerId || resolveModelsUrl(providerId,baseUrlEl.value) !== url) return;
+      refreshEfforts();
       if (!ids.length) {
         setFeedback('Verbindung OK, aber keine Modelle in der Antwort gefunden.');
       } else {
         populateModelSuggestions(ids);
-        if (!modelEl.value.trim()) { modelEl.value = ids[0]; saveConfig(); }
+        if (!modelEl.value.trim()) modelEl.value = ids[0];
+        refreshEfforts();
+        saveConfig();
+        scheduleVaultSync();
         modelEl.focus();
         setFeedback(`Verbindung OK · ${ids.length} Modelle geladen.`);
       }
@@ -793,20 +819,21 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
     return 'Prüfe den aktuellen Spielstand und führe den nächsten sinnvollen Spielleiter-Schritt ausschließlich über die Werkzeuge aus (z. B. offene Fragen mit answer_question klären, Proben mit request_roll anfordern oder Szene mit narrate fortführen).';
   }
 
-  async function callOpenAiFormat({ url, providerId, apiKey, model, messages, tools, signal }) {
+  async function callOpenAiFormat({ url, providerId, apiKey, model, base, effort, messages, tools, signal }) {
     const headers = { 'Content-Type': 'application/json' };
     if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
     if (providerId === 'openrouter') {
       headers['HTTP-Referer'] = location.origin;
       headers['X-Title'] = 'Camelbob';
     }
-    const res = await window.CamelbobRoles.post(url, headers, { model, messages, tools, tool_choice: 'auto' }, signal);
+    const res = await window.CamelbobRoles.post(url, headers, { ...window.CamelbobRoles.effortParams({providerId,model,base,effort}), model, messages, tools, tool_choice: 'auto' }, signal);
     if (res.status === 402) throw await window.CamelbobRoles.paymentError(providerId,res,apiKey);
+    await window.CamelbobRoles.checkEffort(res, effort);
     if (!res.ok) throw new Error(formatHttpError(res.status));
     return res.json();
   }
 
-  async function callAnthropicFormat({ url, apiKey, model, system, messages, tools, signal }) {
+  async function callAnthropicFormat({ url, apiKey, model, effort, system, messages, tools, signal }) {
     const res = await fetch(url, {
       method: 'POST', redirect:'error',
       headers: {
@@ -818,6 +845,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
       signal,
       body: JSON.stringify({
         model,
+        ...window.CamelbobRoles.effortParams({providerId:'anthropic',model,effort}),
         max_tokens: 16000,
         // Rules and tools never change, so keep them cached between turns.
         system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral', ttl: '1h' } }],
@@ -826,6 +854,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
       })
     });
     if (res.status === 402) throw await window.CamelbobRoles.paymentError('anthropic',res,apiKey);
+    await window.CamelbobRoles.checkEffort(res, effort);
     if (!res.ok) throw new Error(formatHttpError(res.status));
     return res.json();
   }
@@ -893,6 +922,8 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
     const apiKey = apiKeyEl.value.trim();
     const model = modelEl.value.trim();
     const url = resolveChatUrl(providerId, baseUrlEl.value);
+    const effort = effortEl.value;
+    const base = baseUrlEl.value.trim();
     if (!['prepare','illustrate'].includes(reason) && (!url || !model || (!apiKey && !provider.keyOptional))) {
       setFeedback('Bitte Anbieter, Modell und API-Schlüssel prüfen.', true);
       return;
@@ -993,7 +1024,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
           const data = await callAnthropicFormat({
             url,
             apiKey,
-            model,
+            model, effort,
             system: spec.prompt,
             messages,
             tools: anthropicTools,
@@ -1044,7 +1075,7 @@ window.createPlayerGm = function createPlayerGm(socket, toast) {
             url,
             providerId,
             apiKey,
-            model,
+            model, base, effort,
             messages,
             tools,
             signal: abortCtrl.signal

@@ -17,6 +17,113 @@ globalThis.CamelbobRoles = (() => {
     parameters:{type:'object',properties:{region:{type:'string',description:'Neue, dauerhafte kurze Gebiets-ID'},description:{type:'string',description:'Ausgangspunkt, Richtung, Verbindungen und benötigte Orte'}},required:['region','description']}
   }};
 
+  const levels = {none:'Aus',minimal:'Minimal',low:'Niedrig',medium:'Mittel',high:'Hoch',xhigh:'Sehr hoch',max:'Maximal'};
+  const standard = ['low','medium','high'];
+  const catalogues = new Map();
+  function catalogueKey({providerId,base}) {
+    if (providerId !== 'custom') return 'camelbob.efforts.v1.' + providerId;
+    const endpoint = (base || '').trim().replace(/\/+$/,'').replace(/\/chat\/completions$/, '');
+    return !endpoint || /[?#@]/.test(endpoint) ? null : 'camelbob.efforts.v1.' + endpoint;
+  }
+
+  // Only keep explicit capabilities, never keys or full provider responses.
+  function rememberEfforts(config, entries) {
+    const key = catalogueKey(config);
+    if (!key) return;
+    const table = Object.create(null);
+    for (const m of entries) {
+      if (typeof m?.id !== 'string' || !m.id) continue;
+      const id = m.id.replace(/^models\//,'');
+      const flags = m.capabilities?.effort;
+      const reported = m.reasoning?.supported_efforts ?? m.supported_reasoning_efforts;
+      if (flags) {
+        table[id] = Object.keys(levels).filter(k => flags.supported !== false && flags[k]?.supported);
+      } else if (Array.isArray(reported)) {
+        table[id] = Object.keys(levels).filter(k => reported.includes(k) && !(k === 'none' && m.reasoning?.mandatory));
+      } else if (config.providerId === 'openrouter') {
+        // An explicit null accepts every gateway level. An omitted list accepts none.
+        table[id] = m.reasoning?.supported_efforts === null
+          ? Object.keys(levels).filter(k => k !== 'none' || !m.reasoning.mandatory) : [];
+      }
+    }
+    const catalogue = {table,expires:Date.now()+86400000};
+    catalogues.set(key,catalogue);
+    try { localStorage.setItem(key,JSON.stringify(catalogue)); } catch {}
+  }
+
+  function efforts(config) {
+    const {providerId,model=''} = config;
+    const id = model.trim().replace(/^models\//,'');
+    if (!id) return [];
+    const name = id.replace(/-\d{4}-\d{2}-\d{2}$/,'');
+    // Camelbob requires function tools on Chat Completions, even for text roles.
+    if (providerId === 'openai' && /^gpt-6-(luna|sol)$/.test(name)) return ['none'];
+    const key = catalogueKey(config);
+    if (!key) return [];
+    if (!catalogues.has(key)) catalogues.set(key,readLocal(key));
+    const {table,expires} = catalogues.get(key);
+    if (expires > Date.now() && Array.isArray(table?.[id])) return table[id];
+
+    if (providerId === 'openai') {
+      if (/^(o1|o3|o3-mini|o4-mini)$/.test(name)) return standard;
+      if (/^gpt-5(-mini|-nano)?$/.test(name)) return ['minimal',...standard];
+      if (name === 'gpt-5.1') return ['none',...standard];
+      if (/^gpt-5\.(2|4(-mini|-nano)?|5|6(-sol|-luna|-terra)?)$/.test(name)) return ['none',...standard,'xhigh'];
+    }
+    if (providerId === 'anthropic') {
+      const claude = name.replace(/-\d{8}$/,'');
+      if (claude === 'claude-opus-4-5') return standard;
+      if (/^claude-(opus|sonnet)-4-6$/.test(claude)) return [...standard,'max'];
+      if (/^claude-(opus|sonnet|fable)-(4-[789]|5(-\d)?)$/.test(claude)) return [...standard,'xhigh','max'];
+    }
+    if (providerId === 'gemini') {
+      if (/^gemini-2\.5-flash(-lite)?$/.test(id)) return ['none',...standard];
+      if (/^gemini-(2\.5-pro|3\.1-pro-preview|3\.[78]-flash|4-carbon)$/.test(id)) return standard;
+      if (/^gemini-3(\.[156])?-flash(-lite)?(-preview)?$/.test(id)) return ['minimal',...standard];
+      if (id === 'gemini-3-pro-preview') return ['low','high'];
+      if (id === 'gemini-helium') return ['minimal',...standard,'xhigh'];
+      if (/^gemini-4-(neon|hydrogen)$/.test(id)) return [...standard,'xhigh'];
+    }
+    if (providerId === 'openrouter' && id === 'openai/gpt-6-luna') return ['none',...standard,'xhigh','max'];
+    return [];
+  }
+
+  function effortOptions(select, config, value, inherit = false) {
+    const ids = efforts(config);
+    const fixed = ids.length === 1 && ids[0] === 'none';
+    select.replaceChildren();
+    if (inherit) select.add(new Option('Wie Spielleitung · ' + (levels[config.effort] || 'Modellstandard'),'inherit'));
+    if (!fixed && (!inherit || ids.length)) select.add(new Option('Modellstandard',''));
+    if (!fixed || !inherit) for (const id of ids) select.add(new Option(levels[id],id));
+    select.disabled = fixed || !ids.length;
+    select.value = select.disabled && inherit ? 'inherit' : value ?? (inherit ? 'inherit' : '');
+    if (select.selectedIndex < 0) select.selectedIndex = 0;
+    const note = select.nextElementSibling;
+    const incompatible = config.providerId === 'openai' && /^gpt-6(\.1-(sol|terra)|\.2-(astra|sol)|\.3-astra|-astra)(-\d{4}-\d{2}-\d{2})?$/.test(config.model);
+    if (note) note.textContent = incompatible ? 'Dieses Modell unterstützt hier keine Werkzeugaufrufe. Bitte ein anderes Modell wählen.'
+      : fixed ? 'Mit Werkzeugaufrufen unterstützt dieses Modell hier nur „Aus“.'
+      : !ids.length && ['openrouter','custom'].includes(config.providerId) ? 'Keine bestätigten Stufen. „Modelle laden“ aktualisiert die Angaben.'
+      : !ids.length ? 'Keine bestätigten Denkstufen für dieses Modell.'
+      : inherit ? '' : 'Höhere Stufen können mehr Zeit und Guthaben kosten.';
+    if (note && value && Object.hasOwn(levels,value) && !ids.includes(value) && !fixed && !incompatible) {
+      note.textContent = '„' + levels[value] + '“ ist nicht bestätigt. Derzeit gilt „' + select.selectedOptions[0].textContent + '“. Mit „Modelle laden“ erneut prüfen.';
+    }
+  }
+
+  function effortParams(config) {
+    const {providerId,effort} = config;
+    if (!efforts(config).includes(effort)) return {};
+    if (providerId === 'anthropic') return {output_config:{effort}};
+    if (providerId === 'openrouter') return {reasoning:{effort}};
+    return {reasoning_effort:effort};
+  }
+
+  async function checkEffort(res, effort) {
+    if (effort && [400,422].includes(res.status) && /effort|output_config|reasoning/i.test(await res.clone().text())) {
+      throw Object.assign(new Error('Das Modell lehnt die Denkstufe ab. Wähle eine andere Stufe oder „Modellstandard“.'), {code:'EFFORT'});
+    }
+  }
+
   function configFor(role, main, overrides, urlFor) {
     const local = overrides[role] || {};
     const providerId = local.providerId || main.providerId;
@@ -28,7 +135,11 @@ globalThis.CamelbobRoles = (() => {
     const same = providerId === main.providerId && url === urlFor(main.providerId, main.base);
     const apiKey = local.apiKey || (same ? main.apiKey : '');
     if (!apiKey && providerId !== 'custom') throw new Error(names[role] + ' braucht einen eigenen API-Schlüssel für diesen Anbieter.');
-    return {providerId, base, url, apiKey, model: local.model || (same && role !== 'art' ? main.model : '')};
+    const model = local.model || (same && role !== 'art' ? main.model : '');
+    const inherit = same && model === main.model && (local.effort == null || local.effort === 'inherit');
+    const selected = inherit ? main.effort : local.effort;
+    const effort = role === 'art' || selected === 'inherit' ? '' : selected || '';
+    return {providerId, base, url, apiKey, model, effort};
   }
 
   function headers({providerId, apiKey}) {
@@ -41,8 +152,9 @@ globalThis.CamelbobRoles = (() => {
     const res = await fetch(url,{headers:headers(config),redirect:'error',signal:AbortSignal.timeout(15000)});
     if (!res.ok) throw new Error('Modellliste nicht verfügbar (HTTP ' + res.status + ').');
     const data = await res.json();
+    if (!art && Array.isArray(data.data)) rememberEfforts(config,data.data);
     const available = (data.data || []).filter(m => {
-      if (!m.id) return false;
+      if (typeof m?.id !== 'string' || !m.id) return false;
       const outputs = m.architecture?.output_modalities;
       if (outputs) return outputs.includes(art ? 'image' : 'text') && (art || !m.supported_parameters || m.supported_parameters.includes('tools'));
       if (config.providerId === 'custom') return true;
@@ -58,7 +170,7 @@ globalThis.CamelbobRoles = (() => {
   function readLocal(key) {
     try { return JSON.parse(localStorage.getItem(key)) || {}; } catch { return {}; }
   }
-  function panel({providers, main, urlFor, modelsUrl, run}) {
+  function panel({providers, main, urlFor, modelsUrl, run, onModels}) {
     const key = adventure.key('camelbob.roles.v1');
     const usageKey = adventure.key('camelbob.usage.v1');
     const saved = readLocal(key);
@@ -74,7 +186,7 @@ globalThis.CamelbobRoles = (() => {
       '<label class="gm-check"><input type="checkbox" name="labels" checked> Kartenbeschriftungen</label>' +
       '<label class="gm-check"><input type="checkbox" name="fastTravel"> Schnellreise als Handlung erlauben</label></div>' +
       '<p class="gm-note" data-info></p><button class="btn-secondary" type="button" data-prepare></button></div></details>' +
-      '<details data-roles><summary>KI-Rollen &amp; Verbrauch</summary><p class="gm-note">Textrollen übernehmen standardmäßig das Modell der Spielleitung. Eigene Schlüssel bleiben bis zum Neuladen in diesem Tab. Nur am gleichen Endpunkt wird ein leerer Schlüssel von der Spielleitung übernommen.</p></details>';
+      '<details data-roles><summary>KI-Rollen &amp; Verbrauch</summary><p class="gm-note">Textrollen übernehmen standardmäßig Modell und Denkstufe der Spielleitung. Eigene Schlüssel bleiben bis zum Neuladen in diesem Tab. Nur am gleichen Endpunkt wird ein leerer Schlüssel von der Spielleitung übernommen.</p></details>';
     const find = sel => div.querySelector(sel);
     const fields = [...div.querySelectorAll('[name]')];
     const wishes = find('#world-wishes');
@@ -138,6 +250,7 @@ globalThis.CamelbobRoles = (() => {
       for (const [role,row] of Object.entries(rows)) {
         const {provider,base,model,apiKey} = row;
         result[role] = {providerId:provider.value,base:base.value.trim(),model:model.value.trim()};
+        if (row.effort) result[role].effort = withKeys ? row.effort.value : row.preference();
         if (withKeys) result[role].apiKey = apiKey.value.trim();
       }
       return result;
@@ -153,6 +266,7 @@ globalThis.CamelbobRoles = (() => {
         '<div class="gm-field" hidden><label for="' + prefix + '-base">Basis-URL</label><input type="url" autocomplete="off" id="' + prefix + '-base"></div>' +
         '<div class="gm-field"><label for="' + prefix + '-key">Eigener API-Schlüssel</label><input type="password" autocomplete="off" id="' + prefix + '-key" placeholder="Optional am gleichen Endpunkt"></div>' +
         '<div class="gm-field"><label for="' + prefix + '-model">Modell</label><div class="gm-row"><input type="text" id="' + prefix + '-model" autocomplete="off" list="' + prefix + '-ids"><datalist id="' + prefix + '-ids"></datalist><button type="button" class="btn-secondary gm-inline-btn">Modelle laden</button></div></div>' +
+        (art ? '' : '<div class="gm-field"><label for="' + prefix + '-effort">Denkstufe</label><select id="' + prefix + '-effort" aria-describedby="' + prefix + '-note"></select><small id="' + prefix + '-note"></small></div>') +
         '<p class="gm-feedback" role="status"></p></div>';
       roles.append(box);
       const provider = box.querySelector('select');
@@ -168,13 +282,33 @@ globalThis.CamelbobRoles = (() => {
       provider.value = providers[initial.providerId] ? initial.providerId : '';
       base.value = initial.base || '';
       model.value = initial.model || '';
-      rows[role] = {provider,base,model,apiKey};
+      const effort = box.querySelector('#' + prefix + '-effort');
+      let preference = initial.effort;
+      function summarize() {
+        const label = model.value.trim() || (!art && !provider.value && main().model) || provider.selectedOptions[0]?.textContent;
+        const level = effort?.value === 'inherit' ? main().effort : effort?.value;
+        const detail = effort ? ' · ' + (levels[level] || 'Modellstandard') : '';
+        box.querySelector('summary small').textContent = '· ' + label + detail;
+      }
+      function refreshEffort() {
+        if (!effort) return;
+        const inherit = !provider.value && !model.value.trim();
+        const gm = main();
+        const providerId = provider.value || gm.providerId;
+        const endpoint = base.value.trim() || gm.base;
+        const same = providerId === gm.providerId && urlFor(providerId, endpoint) === urlFor(gm.providerId, gm.base);
+        effortOptions(effort,{providerId,base:endpoint,model:model.value.trim() || (same ? gm.model : ''),effort:gm.effort},preference,inherit);
+        summarize();
+      }
+      refreshEffort();
+      if (effort) effort.onchange = () => { preference = effort.value; refreshEffort(); update(); };
+      rows[role] = {provider,base,model,apiKey,effort,refreshEffort,preference:()=>preference};
       function update() {
         const off = art && !provider.value;
         base.parentElement.hidden = provider.value !== 'custom';
         apiKey.parentElement.hidden = model.closest('.gm-field').hidden = off;
         model.placeholder = !provider.value ? 'Wie Spielleitung' : 'Modell-ID auswählen';
-        box.querySelector('small').textContent = '· ' + (off ? 'Aus' : model.value.trim() || provider.selectedOptions[0]?.textContent);
+        summarize();
         const data = overrides(false);
         for (const item of Object.values(data)) {
           if (/[?#@]/.test(item.base)) item.base = '';
@@ -184,17 +318,26 @@ globalThis.CamelbobRoles = (() => {
       provider.onchange = () => {
         apiKey.value = model.value = base.value = status.textContent = '';
         list.replaceChildren();
+        preference = undefined;
+        refreshEffort();
         update();
       };
-      base.oninput = () => { apiKey.value = ''; list.replaceChildren(); };
+      base.oninput = () => { apiKey.value = ''; list.replaceChildren(); preference = undefined; refreshEffort(); };
       base.onchange = update;
-      model.onchange = update;
+      model.oninput = refreshEffort;
+      model.onchange = () => { refreshEffort(); update(); };
       button.onclick = async () => {
         button.disabled = true;
         status.textContent = 'Lade Modelle …';
         try {
           const c = config(role);
           const ids = await models(c,modelsUrl(c.providerId,c.base),art);
+          if (c.providerId !== (provider.value || main().providerId) ||
+              c.url !== urlFor(c.providerId, base.value.trim() || main().base)) {
+            status.textContent = '';
+            return;
+          }
+          if (!art) onModels();
           list.replaceChildren(...ids.map(id => new Option(id,id)));
           status.dataset.error = 'false';
           status.textContent = ids.length ? ids.length + ' Modelle verfügbar. Modell eingeben oder auswählen.' : 'Keine passenden Modelle gemeldet.';
@@ -231,7 +374,12 @@ globalThis.CamelbobRoles = (() => {
       for (const row of Object.values(rows)) row.apiKey.value = '';
       wishes.value = '';
     }
-    return {refresh,settings,feedback,clearSecrets,wishes:()=>wishes.value.trim(),config,usage,applied:()=>{dirty=false;},illustrate:()=>!!rows.art.provider.value};
+    function refreshEfforts() {
+      for (const row of Object.values(rows)) {
+        row.refreshEffort();
+      }
+    }
+    return {refreshEfforts,refresh,settings,feedback,clearSecrets,wishes:()=>wishes.value.trim(),config,usage,applied:()=>{dirty=false;},illustrate:()=>!!rows.art.provider.value};
   }
 
   // Some reasoning models accept tools in Chat Completions only without reasoning.
@@ -239,14 +387,18 @@ globalThis.CamelbobRoles = (() => {
   const withoutReasoning = new Set();
   async function post(url,head,body,signal) {
     const id = url + ' ' + body.model;
-    const call = () => fetch(url,{
-      method:'POST',headers:head,redirect:'error',signal,
-      body:JSON.stringify(withoutReasoning.has(id) ? {...body,reasoning_effort:'none'} : body)
+    const automatic = body.tools && !body.system && !body.reasoning_effort && !body.reasoning && !body.output_config?.effort;
+    const call = payload => fetch(url,{
+      method:'POST',headers:head,redirect:'error',signal,body:JSON.stringify(payload)
     });
-    const res = await call();
-    if (res.status !== 400 || !body.tools || withoutReasoning.has(id) || !/reasoning_effort/.test(await res.clone().text())) return res;
-    withoutReasoning.add(id);
-    return call();
+    if (automatic && withoutReasoning.has(id)) return call({...body,reasoning_effort:'none'});
+    const res = await call(body);
+    if (!automatic || res.status !== 400) return res;
+    const message = await res.clone().text();
+    if (!/reasoning_effort/i.test(message) || !/tool|function/i.test(message)) return res;
+    const retry = await call({...body,reasoning_effort:'none'});
+    if (retry.ok) withoutReasoning.add(id);
+    return retry;
   }
 
   // The provider's own words say what to change. Keys must not appear on the page.
@@ -299,10 +451,11 @@ globalThis.CamelbobRoles = (() => {
   async function send(config,url,body,signal,usage,head=headers(config)) {
     const res = typeof FormData!=='undefined' && body instanceof FormData ?
       await fetch(url,{method:'POST',headers:head,redirect:'error',signal,body}) :
-      await post(url,{...head,'Content-Type':'application/json'},body,signal);
+      await post(url,{...head,'Content-Type':'application/json'},body.messages ? {...body,...effortParams(config)} : body,signal);
     if (!res.ok) {
       usage();
       if (res.status === 402) throw await paymentError(config.providerId,res,config.apiKey);
+      await checkEffort(res,config.effort);
       const reason = await refusal(res,config.apiKey);
       throw Object.assign(new Error('Anbieter meldet HTTP ' + res.status + '. ' + (reason || 'Modell, Berechtigung und Endpunkt prüfen.')),{status:res.status});
     }
@@ -344,6 +497,7 @@ globalThis.CamelbobRoles = (() => {
         cut = response.stop_reason === 'max_tokens' || response.choices?.[0]?.finish_reason === 'length';
         output = anthropic ? tool?.input : typeof tool?.arguments === 'string' ? JSON.parse(tool.arguments) : tool?.arguments;
       } catch (e) {
+        if (e.code === 'EFFORT') throw new Error(names[role] + ' · ' + e.message);
         if (/api.?key/i.test(e.message)) throw e;
         if (!simple && [400,422,500].includes(e.status) && !/tool.?choice/i.test(e.message)) {
           simple = true;
@@ -518,6 +672,6 @@ globalThis.CamelbobRoles = (() => {
     }
     throw new Error('Bild zu groß für die Übertragung.');
   }
-  return {post,paymentError,deliver,panel,models,workflow,expandTool,illustrate,sceneCast,describe,configFor,generate};
+  return {efforts,effortOptions,effortParams,checkEffort,post,paymentError,deliver,panel,models,workflow,expandTool,illustrate,sceneCast,describe,configFor,generate};
 })();
 

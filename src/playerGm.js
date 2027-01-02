@@ -522,6 +522,7 @@ function sanitizePlainData(raw) {
     model: String(raw.model || '').trim().slice(0, 120),
     baseUrl: String(raw.baseUrl || '').trim().slice(0, 300),
     apiKey: String(raw.apiKey || '').trim().slice(0, 512),
+    effort: String(raw.effort || '').slice(0, 12),
     autoRun: raw.autoRun !== false
   };
   if (JSON.stringify(data).length > 8192) throw new Error('Tresor-Daten sind zu groß.');

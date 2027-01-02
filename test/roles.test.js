@@ -162,7 +162,10 @@ test('Modelle mit Werkzeugen nur ohne Denkphase werden einmalig umgestellt',asyn
   const body = {model:'luna-test',messages:[],tools:[{}]};
   assert.equal((await post('https://mock.invalid/c',{},body)).status,200);
   assert.equal((await post('https://mock.invalid/c',{},body)).status,200);
-  assert.deepEqual(efforts,[undefined,'none','none']);
+  const manual = await post('https://mock.invalid/c',{},{...body,reasoning_effort:'high'});
+  assert.equal(manual.status,400);
+  await assert.rejects(globalThis.CamelbobRoles.checkEffort(manual,'high'),/Modellstandard/);
+  assert.deepEqual(efforts,[undefined,'none','none','high']);
 });
 
 test('Ein fertiger Abschnitt übersteht den Verbindungswechsel mit derselben Vorgangs-ID',async()=>{
@@ -257,5 +260,89 @@ test('Billing failures stop immediately and identify Gemini without echoing prov
     signal:new AbortController().signal, usage(){}, commit(){assert.fail();}
   }), err => err.status === 402 && err.providerId === 'gemini' &&
     /Gemini.*402.*API-Guthaben/.test(err.message) && !err.message.includes('private-data'));
+  assert.equal(request.mock.callCount(),1);
+});
+
+test('Denkstufe nur für passende Textrollen und im Format des Anbieters', () => {
+  const {effortParams} = globalThis.CamelbobRoles;
+  const config = (local,role='map') => configFor(role,{...main,providerId:'openai',model:'gpt-5.4',effort:'high'},{[role]:local},urlFor);
+  assert.deepEqual(effortParams(config({})),{reasoning_effort:'high'});
+  assert.deepEqual(effortParams(config({effort:''})),{});
+  assert.deepEqual(effortParams(config({model:'other'})),{});
+  assert.deepEqual(effortParams(config({model:'gpt-5.4'},'art')),{});
+  assert.deepEqual(effortParams(config({...overrides.map,model:'claude-sonnet-5-6',effort:'low'})),{output_config:{effort:'low'}});
+  assert.deepEqual(effortParams({providerId:'openrouter',model:'openai/gpt-6-luna',effort:'medium'}),{reasoning:{effort:'medium'}});
+  assert.deepEqual(effortParams({providerId:'gemini',model:'gemini-3-flash-preview',effort:'minimal'}),{reasoning_effort:'minimal'});
+  assert.deepEqual(effortParams({providerId:'openai',effort:'unknown'}),{});
+});
+
+test('Denkstufen beachten Werkzeugaufrufe, Modellvarianten und unbekannte Modelle', () => {
+  const {efforts,effortParams} = globalThis.CamelbobRoles;
+  const levels = (model,providerId='openai') => efforts({model,providerId});
+  assert.deepEqual(levels('gpt-6-luna'),['none']);
+  assert.deepEqual(levels('gpt-6-sol-2026-09-01'),['none']);
+  assert.deepEqual(levels('gpt-5-mini'),['minimal','low','medium','high']);
+  assert.deepEqual(levels('gpt-5.4-mini'),['none','low','medium','high','xhigh']);
+  assert.deepEqual(levels('gpt-4o'),[]);
+  assert.deepEqual(levels('gpt-5-unknown'),[]);
+  assert.deepEqual(levels('gpt-5','custom'),[]);
+  assert.deepEqual(levels('gemini-3.8-flash','gemini'),['low','medium','high']);
+  assert.deepEqual(levels('claude-sonnet-4-6','anthropic'),['low','medium','high','max']);
+  assert.deepEqual(effortParams({model:'gpt-6-luna',providerId:'openai',effort:'high'}),{});
+});
+
+test('Modelllisten bestimmen die Stufen pro Anbieter und Endpunkt',async t=>{
+  const {efforts} = globalThis.CamelbobRoles;
+  t.mock.method(globalThis,'fetch',async()=>Response.json({data:[
+    {id:'router',reasoning:{mandatory:true,supported_efforts:['none','low','high','other']}},
+    {id:'claude-sonnet-5-6',capabilities:{effort:{supported:true,low:{supported:true},high:{supported:false}}}},
+    {id:'custom',supported_reasoning_efforts:['low','medium']}
+  ]}));
+  for (const [providerId,model,expected] of [
+    ['openrouter','router',['low','high']],['anthropic','claude-sonnet-5-6',['low']],['custom','custom',['low','medium']]
+  ]) {
+    const config={...main,model,providerId};
+    await models(config,'https://mock.invalid');
+    assert.deepEqual(efforts(config),expected);
+  }
+  assert.deepEqual(efforts({...main,base:'https://other.invalid',model:'custom'}),[]);
+});
+
+test('OpenRouter unterscheidet freie, verpflichtende und fehlende Denkstufen',async t=>{
+  const config={providerId:'openrouter'};
+  t.mock.method(globalThis,'fetch',async()=>Response.json({data:[
+    {id:'free',reasoning:{supported_efforts:null}},
+    {id:'required',reasoning:{supported_efforts:null,mandatory:true}},
+    {id:'missing',reasoning:{}}
+  ]}));
+  await models(config,'https://mock.invalid/models');
+  const choices=model=>globalThis.CamelbobRoles.efforts({...config,model});
+  assert.ok(choices('free').includes('none'));
+  assert.ok(choices('required').includes('high'));
+  assert.ok(!choices('required').includes('none'));
+  assert.deepEqual(choices('missing'),[]);
+});
+
+test('Nur eine erfolgreiche Wiederholung bei Werkzeugfehlern ändert den Modellstandard',async t=>{
+  const sent=[];
+  t.mock.method(globalThis,'fetch',async(_,init)=>{
+    sent.push(JSON.parse(init.body).reasoning_effort);
+    const message = sent.length === 1 ? 'Function tools require reasoning_effort none' : 'Unknown reasoning_effort';
+    return Response.json({message},{status:400});
+  });
+  const call=()=>post('https://mock.invalid/fail',{}, {model:'fail',tools:[{}]});
+  await call();
+  await call();
+  assert.deepEqual(sent,[undefined,'none',undefined]);
+});
+
+test('Abgelehnte Rollenstufe benennt die Rolle und löst keine weiteren Generierungen aus',async t=>{
+  const request=t.mock.method(globalThis,'fetch',async(_,init)=>{
+    assert.equal(JSON.parse(init.body).reasoning_effort,'high');
+    return Response.json({error:'reasoning_effort rejected private-data'},{status:422});
+  });
+  const config={...main,providerId:'openai',model:'gpt-5.4',effort:'high',url:'https://mock.invalid'};
+  await assert.rejects(globalThis.CamelbobRoles.generate({config,stage:'world',guides:{schemas:WORLD_SCHEMAS},
+    context:{},usage(){},commit:assert.fail}),e=>/Weltgenerator.*Modellstandard/.test(e.message) && !e.message.includes('private-data'));
   assert.equal(request.mock.callCount(),1);
 });

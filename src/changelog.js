@@ -1,8 +1,17 @@
-export const APP_VERSION = '4.2.0';
+export const APP_VERSION = '4.3.0';
 
 export const CHANGELOG = [
   {
     version: APP_VERSION,
+    title: 'Denkstufe für die KI-Rollen',
+    date: 'Januar 2027',
+    highlights: [
+      {icon:'🧙',title:'Spielleitung',text:'Im Menü unter Leitung findest du die Denkstufe direkt unter dem Modell. Mit „Modelle laden“ aktualisierst du die verfügbaren Stufen.'},
+      {icon:'🗺️',title:'Eigene Stufen',text:'Weltgenerator, Kartograf und Chronist übernehmen zunächst die Einstellung der Spielleitung. Unter „KI-Rollen & Verbrauch“ kannst du sie auf diesem Gerät einzeln anpassen.'}
+    ]
+  },
+  {
+    version: '4.2.0',
     title: 'Dein Zug und deine Gruppe',
     date: 'Januar 2027',
     highlights: [
