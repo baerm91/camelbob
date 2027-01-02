@@ -44,6 +44,25 @@ export function serveRoom({ io, engine, cloud, guards, privateRoom, isPinValid, 
     });
 
     const stop = cloud ? engine.watch() : null;
+    function detachPlayer(id) {
+      if (!id) return;
+      const remaining = () => io.adapter.rooms.get(`player:${id}`)?.values().next().value;
+      if (!cloud) {
+        if (!remaining()) engine.setPlayerConnected(id, false);
+        return;
+      }
+      engine.change(game => {
+        if (game.data.owners[id] !== socket.id) return {ok:false};
+        // Recheck inside the queue, including after a concurrent cloud write.
+        const next = remaining();
+        if (next) game.data.owners[id] = next;
+        else {
+          delete game.data.owners[id];
+          game.setPlayerConnected(id, false);
+        }
+      }).catch(err => console.error('Disconnect',err.name));
+    }
+
     function onPlayer(event, handler) {
       socket.on(event, async (payload = {}, ack) => {
         const joining = event === 'player:join' || event === 'player:reconnect';
@@ -79,10 +98,15 @@ export function serveRoom({ io, engine, cloud, guards, privateRoom, isPinValid, 
         try {
           const reply = cloud ? await engine.change(run) : run(engine);
           if (reply?.ok && (joining || leaving)) {
-            if (socket.data.playerId) socket.leave(`player:${socket.data.playerId}`);
+            const previous = socket.data.playerId;
+            if (previous) socket.leave(`player:${previous}`);
             socket.data.playerId = joining ? reply.player.id : null;
             delete socket.data['state:player'];
-            if (joining) socket.join(`player:${reply.player.id}`);
+            if (joining) {
+              if (previous !== reply.player.id) detachPlayer(previous);
+              if (socket.connected) socket.join(`player:${reply.player.id}`);
+              else detachPlayer(reply.player.id);
+            }
           }
           if (joining && reply?.state && socket.handshake.auth?.worldCache) {
             reply.state = atlasSnapshot(reply.state,engine.worldRevision);
@@ -338,18 +362,7 @@ export function serveRoom({ io, engine, cloud, guards, privateRoom, isPinValid, 
 
     socket.on('disconnect', () => {
       stop?.();
-      const id = socket.data.playerId;
-      if (!id) return;
-      // Only mark disconnected if no other active socket belongs to this player
-      const room = io.adapter.rooms.get(`player:${id}`);
-      if (!room || room.size === 0) {
-        if (!cloud) engine.setPlayerConnected(id, false);
-        else engine.change(game => {
-          if (game.data.owners[id] !== socket.id) return {ok:false};
-          delete game.data.owners[id];
-          game.setPlayerConnected(id, false);
-        }).catch(err => console.error('Disconnect',err.name));
-      }
+      detachPlayer(socket.data.playerId);
     });
   });
 

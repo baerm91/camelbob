@@ -423,11 +423,23 @@ export class GameEngine extends EventEmitter {
   }
 
   loadFromDisk(filePath = this.savePath) {
+    const draft = this._readSlotDraft(filePath);
+    if (!draft) return false;
+    Object.assign(this, draft);
+    return true;
+  }
+
+  _readSlotDraft(filePath) {
+    const draft = Object.create(GameEngine.prototype);
+    return draft._loadSnapshot(filePath) ? draft : null;
+  }
+
+  _loadSnapshot(filePath) {
     if (!filePath || !fs.existsSync(filePath)) return false;
     try {
       const rawText = fs.readFileSync(filePath, 'utf8');
       const data = JSON.parse(rawText);
-      restoreWorld(data.world); // Reject incompatible versions before touching live state.
+      if (!data || !Array.isArray(data.players)) throw new Error('Ungültiger Spielstand.');
       this._initEmptyState();
       this._restoreWorld(data);
       if (data.campaign) this.campaign = { ...this.campaign, ...data.campaign };
@@ -535,19 +547,18 @@ export class GameEngine extends EventEmitter {
       throw new Error(`Speicherstand '${slot}' nicht gefunden.`);
     }
     if (this._saveTimer) {
+      this._writePayloadAtomic(this._getSlotPath(this.activeSlot), this._buildSavePayload());
       clearTimeout(this._saveTimer);
       this._saveTimer = null;
-      this._writePayloadAtomic(this._getSlotPath(this.activeSlot), this._buildSavePayload());
     }
-    if (hostId) {
-      const owner = JSON.parse(fs.readFileSync(targetPath,'utf8')).worldHost;
-      if (owner && owner.playerId !== hostId) throw new Error('Dieser Spielstand hat eine andere Spielleitung.');
-    }
-    const ok = this.loadFromDisk(targetPath);
-    if (!ok) {
+    const draft = this._readSlotDraft(targetPath);
+    if (!draft) {
       throw new Error(`Speicherstand '${slot}' konnte nicht gelesen werden.`);
     }
+    if (hostId && draft.worldHost && draft.worldHost.playerId !== hostId)
+      throw new Error('Dieser Spielstand hat eine andere Spielleitung.');
     this._writePayloadAtomic(this.savePath + '.active', slot);
+    Object.assign(this, draft);
     this.activeSlot = slot;
     this._activateWorld();
     this.logEvent('system', `📂 Spielstand „${slot}“ geladen.`);
@@ -577,11 +588,19 @@ export class GameEngine extends EventEmitter {
       throw new Error(`Speicherstand '${slot}' nicht gefunden.`);
     }
     if (this.activeSlot === slot && this.world) throw new Error('Bitte zuerst einen anderen Spielstand laden.');
-    if (this.activeSlot === slot) fs.rmSync(this.savePath + '.active', { force: true });
-    fs.unlinkSync(targetPath);
     if (this.activeSlot === slot) {
+      // Future autosaves must never write the deleted adventure over default.
+      const fallback = fs.existsSync(this.savePath) ? this._readSlotDraft(this.savePath) : Object.create(GameEngine.prototype);
+      if (!fallback) throw new Error('Standard-Spielstand konnte nicht geladen werden.');
+      if (!fallback.players) fallback._initEmptyState();
+      fs.rmSync(this.savePath + '.active', { force: true });
+      clearTimeout(this._saveTimer);
+      this._saveTimer = null;
+      Object.assign(this, fallback);
       this.activeSlot = 'default';
+      this._activateWorld();
     }
+    fs.unlinkSync(targetPath);
     this.emitState();
     return { ok: true, deleted: slot, activeSlot: this.activeSlot };
   }

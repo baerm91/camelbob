@@ -26,7 +26,32 @@ test('Neustart stellt aktiven Speicherplatz und getrennte Spielstände wieder he
   assert.equal(restored.activeSlot, 'taverne');
   assert.equal(restored.round, 4);
   restored.deleteSaveSlot('taverne');
+  restored.saveToDiskNow();
   assert.equal(open().round, 7);
+});
+
+test('Fehler bei Migration oder Slot-Markierung lassen den laufenden Stand unangetastet', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'camelbob-'));
+  const savePath = path.join(dir, 'savegame.json');
+  const game = new GameEngine({savePath});
+  t.after(() => {
+    clearTimeout(game._saveTimer);
+    fs.rmSync(dir, {recursive:true, force:true});
+  });
+  game.round = 2;
+  game.saveToSlot('kopie');
+  game.round = 11;
+  const hero = game.joinOrReconnectPlayer({name:'Anna',classId:'barbar'});
+  const broken = path.join(dir, 'saves', 'defekt.json');
+  fs.writeFileSync(broken, JSON.stringify({round:4, players:[null]}));
+  assert.throws(() => game.loadFromSlot('defekt'));
+  assert.equal(game.round,11);
+  assert.equal(game.players.get(hero.id),hero);
+  fs.mkdirSync(savePath + '.active');
+  assert.throws(() => game.loadFromSlot('kopie'));
+  game.saveToDiskNow();
+  assert.equal(JSON.parse(fs.readFileSync(savePath)).round,11);
+  assert.equal(game.activeSlot,'default');
 });
 
 test('Railway startet ohne Volume nicht', () => {

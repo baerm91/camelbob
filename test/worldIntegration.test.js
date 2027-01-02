@@ -118,6 +118,32 @@ test('MCP erzeugt eine Welt ohne Karte und veröffentlicht ein Journal',async t=
   assert.doesNotMatch(JSON.stringify(game.getPublicState()),/Geheimarchiv/);
 });
 
+test('Cloud erkennt das letzte getrennte Gerät auch wenn das neuere zuerst geht',async t=>{
+  const http=createServer();
+  const sockets=new Server(http);
+  const engine=new CloudGame(memoryStore());
+  const room=sockets.of('/');
+  serveRoom({io:room,engine,cloud:true,guards:[],privateRoom:false,isPinValid:()=>true,timingSafeMatch:(a,b)=>a===b});
+  await new Promise(resolve=>http.listen(0,'127.0.0.1',resolve));
+  const connect=()=>io('http://127.0.0.1:'+http.address().port,{transports:['websocket'],forceNew:true,auth:{worldCache:true}});
+  const first=connect(),second=connect();
+  t.after(()=>{first.close();second.close();sockets.close();});
+  const join=await first.emitWithAck('player:join',{name:'Anna',classId:'barbar'});
+  const playerId=join.player.id;
+  assert.ok((await second.emitWithAck('player:reconnect',{playerId,heroKey:join.heroKey})).ok);
+  async function close(client) {
+    const gone=new Promise(resolve=>room.sockets.get(client.id).once('disconnect',resolve));
+    client.close();
+    await gone;
+    await engine.queue;
+  }
+  await close(second);
+  assert.equal(engine.players.get(playerId).connected,true);
+  await close(first);
+  assert.equal(engine.players.get(playerId).connected,false);
+  assert.equal(engine.data.owners[playerId],undefined);
+});
+
 test('Echte Socket-Verbindungen trennen Helden, Bildschirm und Leitung auch nach Verbindungsabbruch',async t=>{
   const http=createServer();
   const sockets=new Server(http);
