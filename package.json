@@ -1,6 +1,6 @@
 {
   "name": "dnd-lite-mcp",
-  "version": "4.3.0",
+  "version": "4.4.0",
   "description": "D&D Lite Couch-RPG mit KI-Spielleiter via MCP, gemeinsamem Bildschirm, Sprachausgabe und Handy-Controllern",
   "type": "module",
   "main": "src/server.js",

@@ -18,6 +18,7 @@ globalThis.CamelbobRoles = (() => {
   }};
 
   const levels = {none:'Aus',minimal:'Minimal',low:'Niedrig',medium:'Mittel',high:'Hoch',xhigh:'Sehr hoch',max:'Maximal'};
+  const labels = {...levels,auto:'Automatisch'};
   const standard = ['low','medium','high'];
   const catalogues = new Map();
   function catalogueKey({providerId,base}) {
@@ -84,6 +85,7 @@ globalThis.CamelbobRoles = (() => {
       if (id === 'gemini-helium') return ['minimal',...standard,'xhigh'];
       if (/^gemini-4-(neon|hydrogen)$/.test(id)) return [...standard,'xhigh'];
     }
+    if (providerId === 'openrouter' && /^google\/gemini-3\.[15]-flash-lite$/.test(id)) return ['minimal',...standard];
     if (providerId === 'openrouter' && id === 'openai/gpt-6-luna') return ['none',...standard,'xhigh','max'];
     return [];
   }
@@ -92,18 +94,21 @@ globalThis.CamelbobRoles = (() => {
     const ids = efforts(config);
     const fixed = ids.length === 1 && ids[0] === 'none';
     select.replaceChildren();
-    if (inherit) select.add(new Option('Wie Spielleitung · ' + (levels[config.effort] || 'Modellstandard'),'inherit'));
+    if (inherit) select.add(new Option('Wie Spielleitung · ' + (labels[config.effort] || 'Modellstandard'),'inherit'));
+    if (ids.some(id=>standard.includes(id))) select.add(new Option('Automatisch','auto'));
     if (!fixed && (!inherit || ids.length)) select.add(new Option('Modellstandard',''));
     if (!fixed || !inherit) for (const id of ids) select.add(new Option(levels[id],id));
     select.disabled = fixed || !ids.length;
     select.value = select.disabled && inherit ? 'inherit' : value ?? (inherit ? 'inherit' : '');
-    if (select.selectedIndex < 0) select.selectedIndex = 0;
+    if (select.selectedIndex < 0) select.value = inherit ? 'inherit' : fixed ? 'none' : '';
     const note = select.nextElementSibling;
     const incompatible = config.providerId === 'openai' && /^gpt-6(\.1-(sol|terra)|\.2-(astra|sol)|\.3-astra|-astra)(-\d{4}-\d{2}-\d{2})?$/.test(config.model);
     if (note) note.textContent = incompatible ? 'Dieses Modell unterstützt hier keine Werkzeugaufrufe. Bitte ein anderes Modell wählen.'
       : fixed ? 'Mit Werkzeugaufrufen unterstützt dieses Modell hier nur „Aus“.'
       : !ids.length && ['openrouter','custom'].includes(config.providerId) ? 'Keine bestätigten Stufen. „Modelle laden“ aktualisiert die Angaben.'
       : !ids.length ? 'Keine bestätigten Denkstufen für dieses Modell.'
+      : select.value === 'auto' ? 'Einfache Aktionen und Chronik niedrig, Gespräche mittel, komplexe Kämpfe, Welt und Karte hoch.'
+      : !inherit && value === 'auto' ? 'Automatische Auswahl für dieses Modell nicht verfügbar.'
       : inherit ? '' : 'Höhere Stufen können mehr Zeit und Guthaben kosten.';
     if (note && value && Object.hasOwn(levels,value) && !ids.includes(value) && !fixed && !incompatible) {
       note.textContent = '„' + levels[value] + '“ ist nicht bestätigt. Derzeit gilt „' + select.selectedOptions[0].textContent + '“. Mit „Modelle laden“ erneut prüfen.';
@@ -172,7 +177,7 @@ globalThis.CamelbobRoles = (() => {
   }
   function panel({providers, main, urlFor, modelsUrl, run, onModels}) {
     const key = adventure.key('camelbob.roles.v1');
-    const usageKey = adventure.key('camelbob.usage.v1');
+    const meter = CamelbobUsage.meter(document.getElementById('gm-usage'),names,levels);
     const saved = readLocal(key);
     const div = document.createElement('div');
     div.className = 'gm-roles';
@@ -214,6 +219,7 @@ globalThis.CamelbobRoles = (() => {
     fields.forEach(f => f.addEventListener('change', () => { dirty = true; showMap(); }));
     const settings = controls;
     function refresh(game, active, running) {
+      meter.refresh(game);
       const endpoint = urlFor(main().providerId,main().base);
       if (lastEndpoint !== endpoint) {
         for (const row of Object.values(rows)) {
@@ -287,7 +293,7 @@ globalThis.CamelbobRoles = (() => {
       function summarize() {
         const label = model.value.trim() || (!art && !provider.value && main().model) || provider.selectedOptions[0]?.textContent;
         const level = effort?.value === 'inherit' ? main().effort : effort?.value;
-        const detail = effort ? ' · ' + (levels[level] || 'Modellstandard') : '';
+        const detail = effort ? ' · ' + (labels[level] || 'Modellstandard') : '';
         box.querySelector('summary small').textContent = '· ' + label + detail;
       }
       function refreshEffort() {
@@ -349,27 +355,6 @@ globalThis.CamelbobRoles = (() => {
       };
       update();
     }
-    const meter = document.createElement('section');
-    roles.append(meter);
-    function usage(role, tokens = 0, requests = 0) {
-      const stats = readLocal(usageKey);
-      if (role) {
-        const item = stats[role] ||= {calls:0,tokens:0};
-        item.calls += requests;
-        item.tokens += tokens;
-        try { localStorage.setItem(usageKey,JSON.stringify(stats)); } catch {}
-      }
-      meter.innerHTML = '<p class="gm-note">Dieses Abenteuer auf diesem Gerät · Anfragen / gemeldete Token</p>';
-      for (const [id,label] of Object.entries(names)) {
-        const row = document.createElement('div');
-        row.className = 'role-meter';
-        const number = document.createElement('span');
-        number.textContent = (stats[id]?.calls || 0) + ' / ' + (stats[id]?.tokens || 0).toLocaleString('de-DE');
-        row.append(label,number);
-        meter.append(row);
-      }
-    }
-    usage();
     function clearSecrets() {
       for (const row of Object.values(rows)) row.apiKey.value = '';
       wishes.value = '';
@@ -379,7 +364,7 @@ globalThis.CamelbobRoles = (() => {
         row.refreshEffort();
       }
     }
-    return {refreshEfforts,refresh,settings,feedback,clearSecrets,wishes:()=>wishes.value.trim(),config,usage,applied:()=>{dirty=false;},illustrate:()=>!!rows.art.provider.value};
+    return {refreshEfforts,refresh,settings,feedback,clearSecrets,wishes:()=>wishes.value.trim(),config,usage:meter.record,applied:()=>{dirty=false;},illustrate:()=>!!rows.art.provider.value};
   }
 
   // Some reasoning models accept tools in Chat Completions only without reasoning.
@@ -453,7 +438,6 @@ globalThis.CamelbobRoles = (() => {
       await fetch(url,{method:'POST',headers:head,redirect:'error',signal,body}) :
       await post(url,{...head,'Content-Type':'application/json'},body.messages ? {...body,...effortParams(config)} : body,signal);
     if (!res.ok) {
-      usage();
       if (res.status === 402) throw await paymentError(config.providerId,res,config.apiKey);
       await checkEffort(res,config.effort);
       const reason = await refusal(res,config.apiKey);
@@ -462,7 +446,11 @@ globalThis.CamelbobRoles = (() => {
     const data = await res.json();
     usage(data.usage || (data.usageMetadata && {
       prompt_tokens: data.usageMetadata.promptTokenCount || 0,
-      completion_tokens: data.usageMetadata.candidatesTokenCount || 0
+      completion_tokens: (data.usageMetadata.candidatesTokenCount || 0) + (data.usageMetadata.thoughtsTokenCount || 0),
+      ...(data.usageMetadata.candidatesTokensDetails && {image_tokens:data.usageMetadata.candidatesTokensDetails
+        .filter(d=>d.modality==='IMAGE').reduce((n,d)=>n+d.tokenCount,0)}),
+      ...(data.usageMetadata.thoughtsTokenCount && {completion_tokens_details:{reasoning_tokens:data.usageMetadata.thoughtsTokenCount}}),
+      ...(data.usageMetadata.cachedContentTokenCount && {prompt_tokens_details:{cached_tokens:data.usageMetadata.cachedContentTokenCount}})
     }));
     return data;
   }
@@ -540,8 +528,9 @@ globalThis.CamelbobRoles = (() => {
       const role = stage === 'expansion' ? 'map' : stage;
       activity?.(role);
       feedback(names[role] + ' arbeitet …');
-      const config = ui.config(role);
-      return generate({stage,guides,context,config,signal,usage:u=>usage(role,u),commit:data=>{
+      const raw = ui.config(role);
+      const config = raw.effort === 'auto' ? CamelbobUsage.resolve(raw,role,state) : raw;
+      return generate({stage,guides,context,config,signal,usage:u=>usage(role,u,config),commit:data=>{
         if (stage === 'world') data.settings = settings;
         if (stage === 'summary') data.round = context.round;
         if (stage === 'expansion') data.region = context.region;

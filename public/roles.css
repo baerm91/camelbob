@@ -8,8 +8,23 @@
 .gm-roles .gm-row {flex-wrap:wrap}
 .gm-roles .gm-row input {min-width:90px}
 .gm-roles .gm-row button {min-height:42px}
-.gm-roles .role-meter {display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:6px 0;font:13px var(--font-sans);color:var(--text-secondary)}
-.gm-roles .role-meter span {font-variant-numeric:tabular-nums;color:var(--text-primary)}
+.gm-status-card { grid-template-columns:minmax(0,1fr); }
+.gm-usage summary { color:var(--gold-bright); font-size:14px; cursor:pointer; padding:9px 0; overflow-wrap:anywhere; }
+.cost-panel { display:grid; gap:10px; grid-template-columns:minmax(0,1fr); }
+.cost-panel label { display:grid; gap:4px; min-width:0; }
+.cost-panel select { min-width:0; width:100%; min-height:42px; }
+.cost-panel table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; color:var(--text-primary); }
+.cost-panel th { text-align:left; font-weight:600; }
+.cost-panel :is(th,td) { padding:5px 0; }
+.cost-panel td:not([colspan]), .cost-panel th:not(:first-child) { text-align:right; }
+.cost-panel tbody th { overflow-wrap:anywhere; }
+.cost-panel tbody tr:has(th) { border-top:1px solid var(--border-subtle); }
+.cost-panel .cost-detail td { padding-top:0; color:var(--text-secondary); vertical-align:top; font-size:11px; }
+.cost-panel .cost-detail td:first-child { text-align:left; overflow-wrap:anywhere; }
+.cost-panel :is(th,td):not(:first-child) { width:31%; padding-left:3px; overflow-wrap:anywhere; }
+.cost-panel tbody tr:has(th) td { color:var(--gold-bright); }
+.cost-panel small { font-size:12px; }
+.cost-tokens { margin:0; white-space:pre-line; }
 .gm-roles .gm-feedback[data-error="true"] {color:#fca5a5}
 #gm-effort-note, .gm-roles .gm-field small {color:var(--text-secondary); font-size:13px; line-height:1.4;}
 .gm-roles .gm-field small:empty {display:none;}

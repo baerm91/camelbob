@@ -1,8 +1,17 @@
-export const APP_VERSION = '4.3.0';
+export const APP_VERSION = '4.4.0';
 
 export const CHANGELOG = [
   {
     version: APP_VERSION,
+    title: 'Automatische Denkstufe und Kosten',
+    date: 'Januar 2027',
+    highlights: [
+      {icon:'🧙',title:'Automatisch',text:'Unter Leitung kannst du die Denkstufe der Situation anpassen lassen. Für einzelne Rollen kannst du weiterhin feste Stufen wählen.'},
+      {icon:'🪙',title:'Kosten',text:'Klappe unter Leitung die Kosten auf. Dort kannst du Runden vergleichen und sehen, wie viel jede Rolle auf diesem Gerät verbraucht hat.'}
+    ]
+  },
+  {
+    version: '4.3.0',
     title: 'Denkstufe für die KI-Rollen',
     date: 'Januar 2027',
     highlights: [
