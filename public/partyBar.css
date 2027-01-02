@@ -14,6 +14,9 @@
 .party-strip small {grid-column:span 2; color:#f3cd85; font-size:11px;}
 .party-strip [data-kind=done] small {color:#8ce4ba;}
 .party-strip [data-kind=pause] small {color:#bdc5d3;}
+.top-bar .party-strip ul {flex-wrap:wrap; flex:1; gap:4px 0; max-height:24vh; overflow-y:auto;}
+.top-bar .party-strip li {white-space:normal; overflow-wrap:anywhere; max-width:100%;}
+.top-bar .party-strip b {overflow:visible;}
 .top-bar .party-strip {flex:1 0 100%; background:none; border:none; padding:0;}
 @media (min-width:800px) {
   .top-bar .party-strip {display:flex; align-items:center;}

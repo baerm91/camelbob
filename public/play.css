@@ -842,7 +842,7 @@ p {
 .play-screen {
   display: flex;
   flex-direction: column;
-  height: 100dvh;
+  height: var(--editor-height, 100dvh);
   max-width: 600px;
   margin: 0 auto;
 }
@@ -906,9 +906,7 @@ p {
   font-weight: 700;
   font-size: 16px;
   color: var(--gold-bright);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .hdr-level-pill {
@@ -1702,9 +1700,7 @@ p {
 .hero-identity-text h2 {
   font-size: 20px;
   color: var(--gold-bright);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .level-badge {
@@ -3591,3 +3587,70 @@ dialog.looks::backdrop { background:#060912cf; }
 .looks [data-gallery] button[aria-pressed="true"] { border-color:#ffdc85; background:#59462b; }
 .looks [data-gallery] img { height:auto; aspect-ratio:3/2; object-fit:contain; background:#0c101b; }
 .looks [data-progress]:empty { display:none; }
+
+/* Rundenübersicht und Gruppenverwaltung */
+.play-screen .party-strip { position:relative; z-index:12; padding:7px 14px 0; }
+.play-screen .party-strip output { padding:0; }
+#party-details summary {
+  display:flex; align-items:center; justify-content:space-between; gap:10px;
+  min-height:36px; cursor:pointer; list-style:none;
+}
+#party-details summary::-webkit-details-marker { display:none; }
+#party-details #turn-status { margin:0; font-size:13px; }
+.party-toggle { color:var(--text-primary); font-size:13px; white-space:nowrap; }
+.party-toggle::after { content:' ▾'; color:var(--gold-bright); }
+#party-details[open] .party-toggle::after { content:' ▴'; }
+#party-details .party-card {
+  position:absolute; top:100%; right:8px; width:min(480px, 100% - 16px);
+  max-height:min(56dvh, 500px); overflow:auto; overscroll-behavior:contain;
+  background:var(--bg-card); border-color:var(--border-gold);
+  box-shadow:0 12px 30px #0009;
+}
+.party-left > div, .party-pause-btn, .submitted-quote, .race-card-top { overflow-wrap:anywhere; min-width:0; }
+.party-row .party-left { flex-basis:112px; }
+.party-row .party-right { flex-direction:column; align-items:flex-end; max-width:45%; }
+.party-row .party-pause-btn { white-space:normal; }
+.has-update::after { content:'Neu'; font-size:11px; color:var(--gold-bright); margin-left:6px; }
+
+#success-notices {
+  position:fixed; z-index:850; bottom:calc(76px + env(safe-area-inset-bottom));
+  left:50%; transform:translateX(-50%); width:max-content; max-width:min(390px, 94vw);
+  pointer-events:none;
+}
+#success-notices .toast { padding:7px 12px; pointer-events:none; overflow-wrap:anywhere; }
+#success-notices .toast-msg { font-size:12px; }
+
+.scene-column, .turn-column { display:flex; min-width:0; flex-direction:column; gap:12px; }
+.scene-column .scene-map { margin-bottom:0; }
+#action-textarea { font-size:16px; }
+#action-textarea[aria-invalid=true] { border-color:#ff9999; }
+#submit-action-btn { scroll-margin-bottom:12px; }
+.compact-editor :is(.play-header,.party-strip,.bottom-nav,.paused-banner,.levelup-banner,.shop-banner,.pending-roll-banner) { display:none; }
+@media (max-width:420px) {
+  .hero-mini {
+    display:grid; grid-template-columns:auto minmax(0,1fr);
+    gap:3px 8px; padding-inline:0;
+  }
+  .hdr-info, .hdr-name-row { display:contents; }
+  .hdr-icon-wrap { grid-row:1 / 3; text-align:center; }
+  .hdr-level-pill { grid-row:3; grid-column:1; font-size:11px; padding-inline:4px; text-align:center; }
+  .hdr-name { font-size:15px; text-wrap:balance; }
+  .hdr-stat { grid-template-columns:36px minmax(0,1fr) 65px; gap:5px; }
+  .action-buttons-row .voice-label { display:none; }
+  .action-buttons-row .btn-voice { min-width:48px; }
+  .hero-name-level-row { flex-wrap:wrap; gap:4px 8px; }
+}
+@media (min-width:880px) {
+  .play-screen:has(#tab-action.active) { max-width:1160px; }
+  .play-screen:has(#tab-action.active) .hdr-info { max-width:420px; }
+  #tab-action.active { display:grid; grid-template-columns:minmax(0, 1.3fr) minmax(360px, 1fr); align-items:start; gap:18px; }
+  .turn-column:not(:has(#qa-body:not(.hidden))) { position:sticky; top:0; }
+  .play-screen:has(#tab-action.active) .party-strip {
+    display:flex; align-items:center; gap:20px; padding-block:2px;
+  }
+  .play-screen:has(#tab-action.active) .party-strip[hidden] { display:none; }
+  #tab-action .card { padding:18px; }
+  #tab-action .scene-description { font-size:17px; }
+  #tab-action #action-textarea { min-height:130px; }
+  .party-strip #party-details { flex:1; }
+}

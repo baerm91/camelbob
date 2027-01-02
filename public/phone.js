@@ -250,12 +250,13 @@ window.createPhonePlay = function(socket, toast, showTurn) {
     const active = game.party.filter(p => p.awaited);
     const rollers = active.filter(p => p.hasPendingRoll);
     const waiting = active.filter(p => !p.hasPendingAction);
-    const names = list => list.map(p => p.id === game.player.id ? 'Du' : p.name + (p.connected ? '' : ' (offline)')).join(', ');
-    el('turn-status').textContent = !active.length ? 'Niemand ist gerade aktiv.' :
-      rollers.length ? 'Würfelprobe offen · ' + names(rollers) :
-      waiting.length ? 'Am Zug · ' + names(waiting) :
-      game.gmHost ? 'Alle bereit · Spielleitung (' + game.gmHost.name + (game.gmHost.online || game.gmHost.external ? '' : ', offline') + ') ist dran.' :
-      'Alle bereit · Die Spielleitung ist dran.';
+    const pending = rollers.length ? rollers : waiting;
+    const first = pending.find(p => p.id === game.player.id) || pending[0];
+    const who = first?.id === game.player.id ? 'Du' : first?.name;
+    const more = pending.length > 1 ? ' +' + (pending.length - 1) : '';
+    el('turn-status').textContent = !active.length ? 'Niemand aktiv' :
+      first ? (rollers.length ? 'Wurf offen · ' : 'Am Zug · ') + who + (first.connected ? '' : ' (offline)') + more :
+      'Alle bereit' + (game.gmHost ? ' · ' + game.gmHost.name : '');
     const changed = !same || previous.narrationId !== game.narrationId;
     if (changed || previous.recapVersion !== game.recapVersion) {
       stop();

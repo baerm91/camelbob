@@ -14,6 +14,14 @@ function party() {
   return {game, lina, tara};
 }
 
+test('Zu lange Korrekturen verändern die bisherige Aktion nicht', () => {
+  const {game,lina} = party();
+  const original = 'a'.repeat(400);
+  game.submitAction(lina.id, original);
+  assert.throws(() => game.submitAction(lina.id, original + ' weiter'), /400/);
+  assert.equal(lina.pendingAction, original);
+});
+
 test('Die Geschichte geht erst weiter, wenn alle eingereicht haben', () => {
   const {game, lina, tara} = party();
   game.submitAction(lina.id,'Ich lausche');

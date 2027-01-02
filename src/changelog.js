@@ -1,8 +1,18 @@
-export const APP_VERSION = '4.1.0';
+export const APP_VERSION = '4.2.0';
 
 export const CHANGELOG = [
   {
     version: APP_VERSION,
+    title: 'Dein Zug und deine Gruppe',
+    date: 'Januar 2027',
+    highlights: [
+      {icon:'⚔️',title:'Aktion korrigieren',text:'Mit Abbrechen gilt wieder der eingereichte Text. Passt eine Schnellaktion nicht mehr ins Feld, bleibt dein Entwurf erhalten.'},
+      {icon:'👥',title:'Gruppe',text:'Tippe oben auf „Gruppe“. Dort siehst du offene Würfe und Aktionen zuerst und kannst fehlende Helden pausieren oder Freunde einladen.'},
+      {icon:'📖',title:'Mehr Platz',text:'Auf breiten Bildschirmen kannst du die Szene lesen und daneben deinen Zug schreiben.'}
+    ]
+  },
+  {
+    version: '4.1.0',
     title: 'Aufgeräumte Heldenansicht',
     date: 'Dezember 2026',
     highlights: [

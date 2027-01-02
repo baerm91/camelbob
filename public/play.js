@@ -184,8 +184,7 @@
     },
     changelog: {
       version: null,
-      entries: [],
-      pendingAutoOpen: false
+      entries: []
     },
     // Roll modal state
     rollModal: {
@@ -285,7 +284,6 @@
     // Action tab
     sceneCard: $('scene-card'),
     sceneMoodBadge: $('scene-mood-badge'),
-    sceneRoundBadge: $('scene-round-badge'),
     sceneTitle: $('scene-title'),
     sceneDescription: $('scene-description'),
     enemiesCard: $('enemies-card'),
@@ -535,7 +533,8 @@
         toast.remove();
       });
     }
-    els.toastContainer.appendChild(toast);
+    if (type === 'success' && !onClick) $('success-notices').replaceChildren(toast);
+    else els.toastContainer.appendChild(toast);
     setTimeout(() => {
       toast.remove();
     }, duration);
@@ -1099,13 +1098,12 @@
   }
 
   function renderActionTab() {
-    const { player, scene, round, enemies, questions } = state.gameState;
+    const { player, scene, enemies, questions } = state.gameState;
 
     // Scene
     const mood = scene?.mood || 'tavern';
     els.sceneCard.dataset.mood = mood;
     els.sceneMoodBadge.textContent = MOOD_LABELS[mood] || '📜 Szene';
-    els.sceneRoundBadge.textContent = `Runde ${round || 1}`;
     els.sceneTitle.textContent = scene?.title || 'Abenteuer';
     const intro = $('scene-intro');
     intro.hidden = !scene?.prologue;
@@ -1182,7 +1180,10 @@
 
     // Action submitted vs input view
     const hasSubmitted = Boolean(player.pendingAction);
-    els.actionStatusPill.classList.toggle('hidden', !hasSubmitted);
+    const editing = hasSubmitted && state.isEditingAction;
+    $('cancel-action-btn').classList.toggle('hidden', !editing);
+    els.actionStatusPill.classList.toggle('hidden', !hasSubmitted || editing);
+    els.submitActionBtn.textContent = editing ? 'Änderung senden' : '⚔️ Absenden';
 
     if (hasSubmitted && !state.isEditingAction) {
       els.actionSubmittedView.classList.remove('hidden');
@@ -1264,17 +1265,27 @@
         const chip = chips[Number(btn.dataset.chipIdx)];
         if (!chip) return;
         const current = els.actionTextarea.value.trim();
-        els.actionTextarea.value = current ? `${current} ${chip.text}` : chip.text;
+        const next = current ? current + ' ' + chip.text : chip.text;
+        if (next.length > els.actionTextarea.maxLength) {
+          showError(els.actionError, 'Die Schnellaktion passt nicht mehr ins Feld. Dein Text bleibt erhalten.');
+          els.actionTextarea.focus();
+          return;
+        }
+        els.actionTextarea.value = next;
         updateCharCounter();
         els.actionTextarea.focus();
       });
     });
   }
 
+  let lastParty;
   function renderPartyStatus() {
-    const { player, party, campaign } = state.gameState;
-    const started = !['lobby', 'ended'].includes(campaign?.status);
-    const partyList = Array.isArray(party) ? party : [];
+    const { player, party } = state.gameState;
+    const rank = m => m.paused ? 3 : m.hasPendingRoll ? 0 : m.hasPendingAction ? 2 : 1;
+    const partyList = [...(party || [])].sort((a,b) => rank(a) - rank(b));
+    const key = JSON.stringify([player.id, partyList]);
+    if (key === lastParty) return;
+    lastParty = key;
     els.partyCount.textContent = String(partyList.length);
     els.partyList.innerHTML = partyList
       .map((m) => {
@@ -1288,7 +1299,7 @@
           }
           if (m.hasPendingRoll) badges.push('<span class="party-badge open">🎲 Würfelt</span>');
           else if (m.hasPendingAction) badges.push('<span class="party-badge ready">✓ Eingereicht</span>');
-          else if (started) badges.push('<span class="party-badge open">⏳ Noch offen</span>');
+          else badges.push('<span class="party-badge open">⏳ Noch offen</span>');
         }
         const sub = m.raceName
           ? `Lv ${m.level || 1} · ${m.raceName} · ${m.className || ''}`
@@ -2562,8 +2573,7 @@
         closeEditCharModal();
         showToast({
           icon: '✏️',
-          title: 'Charakter aktualisiert!',
-          message: `${name} wurde gespeichert.`,
+          title: 'Charakter gespeichert',
           type: 'success',
           duration: 3000
         });
@@ -2573,10 +2583,19 @@
 
   // ==================== ACTION SUBMISSION ====================
   function updateCharCounter() {
-    els.charCounter.textContent = `${els.actionTextarea.value.length} / 400`;
+    const {value, maxLength} = els.actionTextarea;
+    const over = value.length - maxLength;
+    els.charCounter.textContent = value.length + ' / ' + maxLength;
+    els.actionTextarea.setAttribute('aria-invalid', String(over > 0));
+    showError(els.actionError, over > 0 ? 'Bitte um ' + over + ' Zeichen kürzen.' : '');
   }
 
   function submitAction() {
+    if (els.actionTextarea.value.length > els.actionTextarea.maxLength) {
+      updateCharCounter();
+      els.actionTextarea.focus();
+      return;
+    }
     const text = els.actionTextarea.value.trim();
     if (!text) {
       showError(els.actionError, 'Bitte beschreibe zuerst deine Aktion.');
@@ -2587,9 +2606,11 @@
     stopSpeechRecognition();
     showError(els.actionError, '');
     els.submitActionBtn.disabled = true;
+    $('cancel-action-btn').disabled = true;
 
     socket.emit('player:action', { playerId: state.playerId, text }, (res) => {
       els.submitActionBtn.disabled = false;
+      $('cancel-action-btn').disabled = false;
       if (!res || !res.ok) {
         showError(els.actionError, res?.error || 'Aktion konnte nicht gesendet werden.');
         return;
@@ -2597,10 +2618,11 @@
 
       state.isEditingAction = false;
       if (state.gameState?.player) {
-        state.gameState.player.pendingAction = text;
+        state.gameState.player.pendingAction = res.player.pendingAction;
         renderActionTab();
       }
-      showToast({ icon: '⚔️', title: 'Aktion eingereicht', message: text, type: 'success', duration: 2500 });
+      fitEditor();
+      if (state.activeTab === 'action') els.actionSubmittedView.scrollIntoView({block:'nearest'});
     });
   }
 
@@ -2632,12 +2654,13 @@
     };
 
     recognition.onresult = (event) => {
+      if (!state.speech.listening) return;
       let transcript = '';
       for (let i = 0; i < event.results.length; i++) {
         transcript += event.results[i][0].transcript;
       }
       const combined = baseText ? `${baseText} ${transcript}` : transcript;
-      els.actionTextarea.value = combined.slice(0, 400);
+      els.actionTextarea.value = combined;
       updateCharCounter();
     };
 
@@ -2949,10 +2972,6 @@
       state.rollModal.resolved = false;
     }
     els.rollModal.classList.add('hidden');
-    if (state.changelog.pendingAutoOpen) {
-      state.changelog.pendingAutoOpen = false;
-      openWhatsNewModal();
-    }
   }
 
   // ==================== WHAT'S NEW (CHANGELOG) ====================
@@ -2979,13 +2998,8 @@
       els.joinWhatsNewBtn.classList.remove('hidden');
 
       const seen = localStorage.getItem(SEEN_VERSION_KEY);
-      if (seen !== data.version) {
-        if (state.rollModal.open) {
-          state.changelog.pendingAutoOpen = true;
-        } else {
-          openWhatsNewModal();
-        }
-      }
+      for (const button of [els.joinWhatsNewBtn, els.hdrWhatsNewBtn])
+        button.classList.toggle('has-update', seen !== data.version);
     } catch {
       // ignore silently if endpoint unavailable
     }
@@ -3059,7 +3073,9 @@
 
   function closeWhatsNewModal() {
     if (state.changelog.version) {
-      localStorage.setItem(SEEN_VERSION_KEY, state.changelog.version);
+      els.joinWhatsNewBtn.classList.remove('has-update');
+      els.hdrWhatsNewBtn.classList.remove('has-update');
+      try { localStorage.setItem(SEEN_VERSION_KEY, state.changelog.version); } catch {}
     }
     els.whatsNewModal.classList.add('hidden');
   }
@@ -3480,7 +3496,52 @@
   });
 
   // Action tab controls
+  const partyDetails = $('party-details');
+  document.addEventListener('click', event => {
+    if (partyDetails.open && !partyDetails.contains(event.target)) partyDetails.open = false;
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && partyDetails.open) {
+      partyDetails.open = false;
+      partyDetails.querySelector('summary').focus();
+    }
+  });
+
+  // Mobile keyboards resize the visual viewport even when 100dvh stays unchanged.
+  function fitEditor() {
+    const focused = els.actionInputView.contains(document.activeElement) && !els.actionInputView.classList.contains('hidden');
+    const height = window.visualViewport?.height || window.innerHeight;
+    if (focused) els.playScreen.style.setProperty('--editor-height', height + 'px');
+    else els.playScreen.style.removeProperty('--editor-height');
+    els.playScreen.classList.toggle('compact-editor', focused && height < 510);
+    if (focused) requestAnimationFrame(() => {
+      if (els.actionInputView.contains(document.activeElement))
+        els.submitActionBtn.scrollIntoView({block:'nearest'});
+    });
+  }
+  window.visualViewport?.addEventListener('resize', fitEditor);
+  els.actionInputView.addEventListener('focusin', fitEditor);
+  els.actionInputView.addEventListener('focusout', () => requestAnimationFrame(fitEditor));
   els.actionTextarea.addEventListener('input', updateCharCounter);
+  els.actionTextarea.addEventListener('paste', event => {
+    const field = els.actionTextarea;
+    const text = event.clipboardData?.getData('text/plain') || '';
+    if (field.value.length + text.length - (field.selectionEnd - field.selectionStart) > field.maxLength) {
+      event.preventDefault();
+      showError(els.actionError, 'Der eingefügte Text wäre zu lang. Bitte zuerst kürzen.');
+    }
+  });
+  $('cancel-action-btn').addEventListener('click', () => {
+    if (state.speech.listening) {
+      state.speech.listening = false;
+      state.speech.recognition.abort();
+    }
+    state.isEditingAction = false;
+    els.actionTextarea.value = state.gameState.player.pendingAction || '';
+    updateCharCounter();
+    renderActionTab();
+    els.editActionBtn.focus();
+  });
   els.submitActionBtn.addEventListener('click', submitAction);
   els.editActionBtn.addEventListener('click', () => {
     state.isEditingAction = true;

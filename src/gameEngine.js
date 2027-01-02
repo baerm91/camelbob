@@ -1342,7 +1342,8 @@ export class GameEngine extends EventEmitter {
   submitAction(playerId, actionText) {
     const p = this.players.get(playerId);
     if (!p) throw new Error('Spieler nicht gefunden.');
-    const text = (actionText || '').trim().slice(0, 400);
+    const text = (actionText || '').trim();
+    if (text.length > 400) throw new Error('Bitte kürze deine Aktion auf 400 Zeichen.');
     if (!text) throw new Error('Bitte gib eine Aktion ein.');
 
     if (this.world && p.pendingAction && p.pendingAction!==text) this.worldRevision=crypto.randomUUID();

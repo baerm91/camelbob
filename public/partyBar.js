@@ -39,6 +39,7 @@ window.createPartyBar = function (socket) {
     state = next;
     root.hidden = false;
     paint();
+    if (!list) return; // On phones the expandable group already contains all heroes.
     const rows = (state.party || state.players || []).map(p=>{
       const roll = p.hasPendingRoll || p.pendingRoll;
       const status = p.paused ? 'Pause' : roll ? (p.hasPendingAction ? '✓ Wurf offen' : 'Wurf offen') :
@@ -46,6 +47,8 @@ window.createPartyBar = function (socket) {
       return [p.name,p.hp,p.maxHp,status + (p.connected === false ? ' · Offline' : ''),
         p.paused ? 'pause' : roll ? 'roll' : p.hasPendingAction ? 'done' : 'open'];
     });
+    const priority = {roll:0, open:1, done:2, pause:3};
+    rows.sort((a,b) => priority[a[4]] - priority[b[4]]);
     const key = JSON.stringify(rows);
     if (key === last) return;
     last = key;
